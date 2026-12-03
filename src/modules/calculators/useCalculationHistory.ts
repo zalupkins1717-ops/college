@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Result } from './model/evaluate';
 import { calculationService } from './model/calculationService';
 import type { CalculatorId, Inputs } from './model/catalog';
 
 type Status = 'pending' | 'saving' | 'saved' | 'failed';
-type Draft = { key: string; inputs: Inputs; precision: number; status: Status };
+type Draft = { key: string; inputs: Inputs; precision: number; requestId: string; status: Status };
 
 export function useCalculationHistory(id: CalculatorId) {
   const current = useRef<Draft | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const mounted = useRef(false);
+  const [serverResult, setServerResult] = useState<Result | null>(null);
   const [saved, setSaved] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
 
@@ -17,15 +19,19 @@ export function useCalculationHistory(id: CalculatorId) {
     const draft = current.current;
     if (!draft || draft.status !== 'pending') return;
     draft.status = 'saving';
-    void calculationService.run(id, draft.inputs, draft.precision).then(record => {
-      draft.status = record.warning ? 'failed' : 'saved';
+    void calculationService.run(id, draft.inputs, draft.precision, draft.requestId).then(record => {
+      draft.status = 'saved';
       if (mounted.current && current.current === draft) {
-        setSaved(!record.warning);
-        setStorageError(record.warning ?? null);
+        setServerResult(record.result);
+        setSaved(true);
+        setStorageError(null);
       }
-    }).catch(() => {
-      // The live preview already displays the validation error, and the decorator skips the write.
+    }).catch((error: unknown) => {
       draft.status = 'failed';
+      if (mounted.current && current.current === draft) {
+        setSaved(false);
+        setStorageError(error instanceof Error ? error.message : 'Не удалось сохранить расчёт.');
+      }
     });
   }, [id]);
 
@@ -46,7 +52,8 @@ export function useCalculationHistory(id: CalculatorId) {
     const key = JSON.stringify([inputs, precision]);
     const prior = current.current;
     if (prior?.key === key && (prior.status === 'saved' || prior.status === 'saving')) return;
-    current.current = { key, inputs, precision, status: 'pending' };
+    current.current = { key, inputs, precision, requestId: prior?.key === key ? prior.requestId : crypto.randomUUID(), status: 'pending' };
+    setServerResult(null);
     setSaved(false);
     setStorageError(null);
     window.clearTimeout(timer.current);
@@ -56,10 +63,11 @@ export function useCalculationHistory(id: CalculatorId) {
 
   const restored = useCallback((inputs: Inputs, precision: number) => {
     flush();
-    current.current = { key: JSON.stringify([inputs, precision]), inputs, precision, status: 'saved' };
+    current.current = { key: JSON.stringify([inputs, precision]), inputs, precision, requestId: crypto.randomUUID(), status: 'saved' };
+    setServerResult(null);
     setSaved(true);
     setStorageError(null);
   }, [flush]);
 
-  return { record, restored, saved, storageError };
+  return { record, restored, saved, storageError, serverResult };
 }

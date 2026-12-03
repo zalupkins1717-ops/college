@@ -18,7 +18,7 @@ export default function CalculatorPage({ id }: { id: CalculatorId }) {
   const [digits, setDigits] = useState(2);
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [notice, setNotice] = useState('');
-  const { record, restored: markRestored, saved, storageError } = useCalculationHistory(id);
+  const { record, restored: markRestored, saved, storageError, serverResult } = useCalculationHistory(id);
   const [copyState, setCopyState] = useState(false);
 
   useEffect(() => {
@@ -56,7 +56,7 @@ export default function CalculatorPage({ id }: { id: CalculatorId }) {
     apply(getDefaults(id));
     setNotice('Восстановлены значения из примера');
   };
-  const result = calculation.result;
+  const result = serverResult ?? calculation.result;
   const summary = result ? `${result.label}: ${result.value}${result.unit ? ` ${result.unit}` : ''}` : '';
   const textResult = result ? [calculator.title, summary, ...result.metrics.map((metric) => `${metric.label}: ${metric.value} ${metric.unit ?? ''}`), result.interval ? `${result.interval.label}: ${result.interval.value}` : '', ...result.steps.map((step) => step.formula)].filter(Boolean).join('\n') : '';
   const copy = async () => {
