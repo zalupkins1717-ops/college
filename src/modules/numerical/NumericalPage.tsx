@@ -1,7 +1,7 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, BookOpen, Check, ChevronDown, History } from 'lucide-react';
+import { ArrowRight, BookOpen, ChevronDown, History } from 'lucide-react';
 import { NumericField } from '../../shared/ui/NumericField';
 import type { HistoryEntry } from '../../shared/hooks/useHistory';
 import FunctionPlot from './FunctionPlot';
@@ -13,7 +13,8 @@ type Fields = Record<string, string>;
 type Calculation = Awaited<ReturnType<typeof runNumerical>>;
 type Display = {
   kind: 'example' | 'restored' | 'calculated' | 'draft';
-  result?: Calculation;
+  result: Calculation;
+  fields: Fields;
   error?: string;
 };
 
@@ -53,9 +54,9 @@ function asMessage(error: unknown) {
 
 function preview(mode: NumericalMode, fields: Fields, kind: Display['kind']): Display {
   try {
-    return { kind, result: previewNumerical(mode, fields) };
+    return { kind, fields, result: previewNumerical(mode, fields) };
   } catch (error) {
-    return { kind, error: asMessage(error) };
+    return { kind: 'draft', fields: examples[mode][0], result: previewNumerical(mode, examples[mode][0]), error: asMessage(error) };
   }
 }
 
@@ -70,51 +71,72 @@ function NumericalWorkspace({ mode, restore }: { mode: NumericalMode; restore?: 
   const [inputs, setInputs] = useState<Fields>(() => ({ ...examples[mode][0], ...restore }));
   const [display, setDisplay] = useState<Display>(() => preview(mode, inputs, restore ? 'restored' : 'example'));
   const [pending, setPending] = useState(false);
+  const version = useRef(0);
   const submitting = useRef(false);
+  useEffect(() => () => { version.current++; }, []);
   const attempt = useRef<{ key: string; id: string } | null>(null);
   const expressionId = useId();
   const isPlot = mode === 'plot';
   const isPartial = mode === 'partial';
+  function edit() {
+    version.current++;
+    submitting.current = false;
+    attempt.current = null;
+    setPending(false);
+  }
   const set = (field: string, value: string) => {
+    edit();
     setInputs((current) => ({ ...current, [field]: value }));
-    setDisplay({ kind: 'draft' });
+    setDisplay(previous => ({ ...previous, kind: 'draft', error: undefined }));
   };
 
   async function calculate(event: FormEvent) {
     event.preventDefault();
     if (submitting.current) return;
+    const request = ++version.current;
     submitting.current = true;
     setPending(true);
     try {
       const key = JSON.stringify(inputs);
       if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
       const result = await runNumerical(mode, inputs, attempt.current.id);
-      setDisplay({ kind: 'calculated', result });
+      if (request !== version.current) return;
+      setDisplay({ kind: 'calculated', fields: inputs, result });
       attempt.current = null;
     } catch (error) {
-      setDisplay({ kind: 'draft', error: asMessage(error) });
+      if (request === version.current) setDisplay(previous => ({ ...previous, kind: 'draft', error: asMessage(error) }));
     } finally {
-      submitting.current = false;
-      setPending(false);
+      if (request === version.current) {
+        submitting.current = false;
+        setPending(false);
+      }
     }
   }
 
   const chooseExample = (example: Fields) => {
+    edit();
     setInputs({ ...example });
     setDisplay(preview(mode, example, 'example'));
   };
   const field = (name: string, label: string, hint?: string) =>
     <NumericField key={name} name={name} label={label} value={inputs[name] ?? ''}
       onChange={(value) => set(name, value)} hint={hint} />;
-  const { result, error, kind } = display;
+  const { result, error, kind, fields: shown } = display;
+  const status = pending ? 'Выполняется расчёт. Показан предыдущий результат.'
+    : error ? 'Показан предыдущий результат. ' + error
+    : kind === 'draft' ? 'Данные изменены. Показан предыдущий результат.'
+    : kind === 'example' ? 'Предпросмотр примера.'
+    : kind === 'restored' ? 'Расчёт из истории.'
+    : 'Расчёт сохранён в истории.';
   return <>
     <header className="page-heading">
       <div><h1>{titles[mode]}</h1><p className="page-description">{descriptions[mode]}</p></div>
+      <Link to={'/reference?tool=' + mode} className="button button-secondary method-button"><BookOpen size={17} /> Формулы</Link>
     </header>
     <div className={'numerical-layout' + (isPlot ? ' numerical-plot-layout' : '')}>
-      <form onSubmit={calculate} className="panel numerical-form">
+      <form onSubmit={calculate} noValidate className="panel numerical-form">
         <h2>Исходные данные</h2>
-        <fieldset disabled={pending} className="numerical-fieldset">
+        <fieldset className="numerical-fieldset">
           <div className="numeric-field">
             <label htmlFor={expressionId}>{isPartial ? 'Функция f(x, y, z)' : 'Функция f(x)'}</label>
             <div className="input-wrap">
@@ -144,7 +166,7 @@ function NumericalWorkspace({ mode, restore }: { mode: NumericalMode; restore?: 
           </div>
           {isPartial && field('h', 'Шаг h', 'Пусто — автоматический шаг.')}
           <button type="submit" className="button button-primary numerical-submit" disabled={pending}>
-            {pending ? 'Выполняется…' : (isPlot ? 'Построить и сохранить' : 'Вычислить и сохранить')}<ArrowRight size={16} />
+            {isPlot ? 'Построить и сохранить' : 'Вычислить и сохранить'}<ArrowRight size={16} />
           </button>
         </fieldset>
         <details className="numerical-help">
@@ -156,33 +178,24 @@ function NumericalWorkspace({ mode, restore }: { mode: NumericalMode; restore?: 
       </form>
       <section className="result-panel numerical-result" aria-label={isPlot ? 'График функции' : 'Результат'}>
         <div className="result-heading"><h2>{isPlot ? 'График' : 'Результат'}</h2>
-          {result && kind === 'example' && <span>Предпросмотр примера</span>}
-          {result && kind === 'restored' && <span>Из истории</span>}
+          <Link to="/history" className="numerical-history-link"><History size={15} aria-hidden="true" />История</Link>
+        </div>
+        <div className={'numerical-feedback' + (!pending && error ? ' has-error' : '')} role="status" aria-atomic="true">
+          <span>{status}</span>{pending && <i className="calc-skeleton" aria-hidden="true" />}
         </div>
         {isPlot && <Link className="plot-studio-link" to="/bisection?view=3d" state={{ view: '3D', example: null,
           draft: { expression: inputs.expression, a: inputs.min, b: inputs.max, x0: '' } }}>
           Исследовать корни в 2D и 3D <ArrowRight size={14} aria-hidden="true" />
         </Link>}
-        <div aria-live="polite" aria-atomic="true">
-          {error && <p className="inline-error">{error}</p>}
-          {!error && !result && <p className="numerical-empty">
-            {isPlot ? 'Нажмите «Построить и сохранить», чтобы увидеть график с новыми параметрами.' :
-              'Нажмите «Вычислить и сохранить», чтобы получить значение для новых данных.'}
-          </p>}
-          {result && <>
-            {isPlot && result.segments && <FunctionPlot key={JSON.stringify([inputs.expression, inputs.min, inputs.max])}
-              segments={result.segments} expression={inputs.expression}
-              min={Number(inputs.min.trim().replace(',', '.'))} max={Number(inputs.max.trim().replace(',', '.'))} />}
-            <p className={isPlot ? 'numerical-plot-summary' : 'numerical-answer'}>{result.summary}</p>
-            {result.details.length > 0 && <ul className="numerical-details">
-              {result.details.map((detail, index) => <li key={index}>{detail}</li>)}
-            </ul>}
-            {result.warning && <p className="inline-error">{result.warning}</p>}
-            {kind === 'calculated' && !result.warning && <div className="numerical-saved">
-              <Check size={15} aria-hidden="true" />Сохранено в истории
-              <Link to="/history"><History size={14} aria-hidden="true" />Открыть</Link>
-            </div>}
-          </>}
+        <div className="numerical-output" aria-busy={pending}>
+          {isPlot && result.segments && <FunctionPlot key={JSON.stringify([shown.expression, shown.min, shown.max])}
+            segments={result.segments} expression={shown.expression}
+            min={Number(shown.min.trim().replace(',', '.'))} max={Number(shown.max.trim().replace(',', '.'))} />}
+          <p className={isPlot ? 'numerical-plot-summary' : 'numerical-answer'} title={result.summary}>{result.summary}</p>
+          <ul className="numerical-details">
+            {result.details.map((detail, index) => <li key={index}>{detail}</li>)}
+          </ul>
+          {result.warning && <p className="inline-error">{result.warning}</p>}
         </div>
       </section>
     </div>

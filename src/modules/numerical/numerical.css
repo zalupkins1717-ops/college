@@ -55,10 +55,10 @@
 .numerical-saved > svg { color: #18724b; }
 .numerical-saved a { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); margin-left: 4px; }
 .numerical-plot { margin-top: 16px; width: 100%; }
-.numerical-plot svg { display: block; width: 100%; height: auto; }
+.numerical-plot .plot-surface { display: block; width: 100%; height: auto; }
 .numerical-plot text { fill: var(--muted); font: 11px 'IBM Plex Sans Variable', sans-serif; font-variant-numeric: tabular-nums; }
-.numerical-plot .plot-grid-line { stroke: #d9e2f2; stroke-width: 1; }
-.numerical-plot .plot-axis-line { stroke: #687b9a; stroke-width: 1.2; }
+.numerical-plot .plot-grid-line { stroke: #dcdfe4; stroke-width: 1; }
+.numerical-plot .plot-axis-line { stroke: #79828f; stroke-width: 1.2; }
 .numerical-plot .plot-axis-name { fill: #334155; font-weight: 600; font-style: italic; }
 .plot-range-button { padding: 4px 0; font-size: 13px; color: var(--accent); }
 .plot-range-button:hover { text-decoration: underline; }
@@ -75,3 +75,19 @@
   .numerical-three .numeric-field > label { font-size: 13px; }
   .numerical-submit { width: 100%; }
 }
+.numerical-history-link { display: inline-flex; gap: 5px; align-items: center; color: #1d4ed8; font-size: .85rem; }
+.numerical-history-link:hover { text-decoration: underline; }
+.numerical-feedback {
+  display: grid; grid-template-columns: minmax(0,1fr) 32px; align-items: center; gap: 6px;
+  margin-top: 6px; height: 3rem; color: #475569; font-size: .83rem; line-height: 1.45;
+}
+.numerical-feedback > span { max-height: 100%; overflow: auto; overflow-wrap: anywhere; scrollbar-width: thin; }
+.numerical-feedback.has-error { color: #a33421; }
+.numerical-output .numerical-answer,
+.numerical-output .numerical-plot-summary,
+.numerical-output .numerical-details li {
+  white-space: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+}
+.numerical-output .numerical-answer { margin-top: 8px; }
+.numerical-result .plot-studio-link { margin-top: 0; color: #1d4ed8; }
+@media (max-width: 520px) { .numerical-feedback { height: 3.8rem; } }

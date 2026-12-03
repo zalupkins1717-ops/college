@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowRight, Box, ChartNoAxesCombined, Check, ChevronLeft, ChevronRight, Pause, Play, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { ArrowDown, ArrowRight, BookOpen, Box, ChartNoAxesCombined, Check, ChevronLeft, ChevronRight, Maximize2, Minimize2, Pause, Play, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { useExpandedGraph } from '../../shared/hooks/useExpandedGraph';
 import { NumericField } from '../../shared/ui/NumericField';
 import type { HistoryEntry } from '../../shared/history/database';
 import { historyRepository } from '../../shared/history/repository';
@@ -33,14 +34,20 @@ const methods = {
   bisection: {
     description: 'Делите отрезок пополам и следите, какая половина сохраняет смену знака.',
     formula: 'c = (a + b) / 2',
+    reading: 'A и B задают границы отрезка. Точка c лежит посередине. Знак f(c) показывает, какую половину взять для следующего шага.',
+    check: 'На концах отрезка функция должна иметь разные знаки или равняться нулю.',
   },
   chord: {
     description: 'Соедините две точки кривой. Пересечение хорды с осью x даст следующее приближение.',
     formula: 'x = a − f(a) · (b − a) / (f(b) − f(a))',
+    reading: 'Хорда проходит через A = (a, f(a)) и B = (b, f(b)). Её пересечение с осью x даёт приближение. Точка на кривой над ним показывает f(x) на этом шаге.',
+    check: 'Выберите отрезок, на концах которого f(x) имеет разные знаки.',
   },
   newton: {
     description: 'Проведите касательную к кривой. Её пересечение с осью x задаёт следующую точку.',
     formula: 'xₙ₊₁ = xₙ − f(xₙ) / f′(xₙ)',
+    reading: 'В точке (xₙ, f(xₙ)) проведена касательная. Там, где она пересекает ось x, находится следующее приближение xₙ₊₁.',
+    check: 'Выберите начальную точку с ненулевой производной. Производную можно оставить пустой.',
   },
 };
 
@@ -77,6 +84,9 @@ function Workspace({ mode, navigation, restore }: { mode: EquationMode; navigati
   const [entry, setEntry] = useState<HistoryEntry | undefined>(restore);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [restoring, setRestoring] = useState(Boolean(restore && !initial));
+  const { expanded, toggle, panelRef } = useExpandedGraph();
+  const normalHeight = useRef(0);
   const [search, setSearch] = useSearchParams();
   const view: View = (search.get('view') ?? navigation?.view)?.toUpperCase() === '3D' ? '3D' : '2D';
   function setView(next: View) {
@@ -106,7 +116,7 @@ function Workspace({ mode, navigation, restore }: { mode: EquationMode; navigati
         if (active && revision.current === version && isEquationResult(record.savedResult)) setSavedResult(record.savedResult);
       }).catch(() => {
         if (active && revision.current === version) setError('Не удалось загрузить шаги решения. Сохранённый итог приведён ниже.');
-      });
+      }).finally(() => { if (active && revision.current === version) setRestoring(false); });
     }
     return () => { active = false; revision.current++; };
   }, [restore, initial]);
@@ -129,6 +139,7 @@ function Workspace({ mode, navigation, restore }: { mode: EquationMode; navigati
     requestId.current = undefined;
     setInputs(current => ({ ...current, ...change }));
     setExample(preset);
+    setRestoring(false);
     setPlaying(false);
     setStepIndex(0);
     setPending(false);
@@ -165,7 +176,11 @@ function Workspace({ mode, navigation, restore }: { mode: EquationMode; navigati
   const field = (name: string, label: string) =>
     <NumericField name={name} label={label} value={inputs[name]} onChange={value => update({ [name]: value })} />;
   const scene = { mode, inputs, result, stepIndex: step };
-  const sceneName = view === '2D' ? 'График функции' : 'Итерации в пространстве';
+  const busy = pending || restoring;
+  const metric = (value: string | undefined) => busy ? <i className="skeleton-line" aria-label="Загрузка" /> : value ?? '—';
+  const stateLabel = pending ? 'Вычисление…' : restoring ? 'Загрузка записи…' : entry ? 'Сохранено в истории' :
+    result ? 'Учебный пример' : error ? 'Проверьте параметры' : 'Исходные данные изменены';
+  const sceneName = view === '2D' ? 'График функции' : 'Итерации в 3D';
   return <div className="equation-studio">
     <header className="studio-intro">
       <div><h1>{equationTitles[mode]}</h1><p>{method.description}</p></div>
@@ -178,44 +193,60 @@ function Workspace({ mode, navigation, restore }: { mode: EquationMode; navigati
         onClick={event => { if (id === mode) event.preventDefault(); }}>{shortTitle[id]}</NavLink>)}
     </nav>
     <div className="studio-workspace">
-      <section className="studio-board" aria-label="График и ход решения">
+      <div className="studio-board-slot" style={expanded ? { minHeight: normalHeight.current } : undefined}>
+      <section ref={panelRef} className={'studio-board' + (expanded ? ' graph-expanded' : '')}
+        role={expanded ? 'dialog' : 'region'} aria-modal={expanded || undefined} aria-label="График и ход решения">
         <div className="studio-board-head">
           <div className="studio-plot-heading"><h2>{sceneName}</h2><p title={inputs.expression}>f(x) = {prettyExpression(inputs.expression) || '…'}</p></div>
-          <div className="studio-view-switch" role="group" aria-label="Вид графика">
+          <div className="studio-tools"><div className="studio-view-switch" role="group" aria-label="Вид графика">
             {(['2D', '3D'] as const).map(item => { const Icon = item === '2D' ? ChartNoAxesCombined : Box;
               return <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>
                 <Icon size={16} aria-hidden="true"/>{item}</button>; })}
           </div>
+          <button type="button" className="button icon-button studio-expand" aria-label={expanded ? 'Свернуть график' : 'Развернуть график'}
+            title={expanded ? 'Свернуть график (Esc)' : 'Развернуть график'} aria-pressed={expanded}
+            onClick={() => { if (!expanded) normalHeight.current = panelRef.current?.offsetHeight ?? 0; toggle(); }}>
+            {expanded ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}
+          </button></div>
         </div>
         <div className="studio-viewport">{view === '2D' ? <EquationScene2D {...scene} /> :
-          <Suspense fallback={<p className="studio-loading" role="status">Загружаем 3D-график…</p>}><EquationScene3D {...scene} /></Suspense>}</div>
-        {count > 0 && <div className="studio-playback" role="group" aria-label="Воспроизведение итераций">
-          <button type="button" className="studio-play" disabled={count < 2}
+          <Suspense fallback={<div className="studio-loading" role="status"><span className="sr-only">Загрузка 3D-графика</span><i className="skeleton-block" aria-hidden="true"/></div>}><EquationScene3D {...scene} /></Suspense>}</div>
+        <div className="studio-playback" role="group" aria-label="Воспроизведение итераций">
+          <button type="button" className="studio-play" disabled={count < 2 || busy}
             aria-label={playing ? 'Пауза' : step === last ? 'Воспроизвести сначала' : 'Воспроизвести шаги'}
             onClick={() => { if (!playing && step === last) setStepIndex(0); setPlaying(!playing); }}>
             {playing ? <Pause size={17} /> : step === last ? <RotateCcw size={17} /> : <Play size={17} />}
           </button>
-          <button className="studio-nudge" type="button" aria-label="Предыдущий шаг" disabled={!step} onClick={() => selectStep(step - 1)}><ChevronLeft size={17}/></button>
-          <label className="studio-step-label" htmlFor="studio-step">Шаг <b>{step + 1}</b> из {count}</label>
-          <input id="studio-step" type="range" min={1} max={count} value={step + 1} disabled={count < 2}
+          <button className="studio-nudge" type="button" aria-label="Предыдущий шаг" disabled={!step || busy} onClick={() => selectStep(step - 1)}><ChevronLeft size={17}/></button>
+          <label className="studio-step-label" htmlFor="studio-step">Шаг <b>{count ? step + 1 : '—'}</b> из {count || '—'}</label>
+          <input id="studio-step" type="range" min={1} max={Math.max(1, count)} value={step + 1} disabled={count < 2 || busy}
             aria-valuetext={'Шаг ' + (step + 1) + ' из ' + count} onChange={e => selectStep(Number(e.target.value) - 1)} />
-          <button className="studio-nudge" type="button" aria-label="Следующий шаг" disabled={step === last} onClick={() => selectStep(step + 1)}><ChevronRight size={17}/></button>
-          <select aria-label="Скорость воспроизведения" value={delay} onChange={e => setDelay(Number(e.target.value))}>
+          <button className="studio-nudge" type="button" aria-label="Следующий шаг" disabled={step === last || busy} onClick={() => selectStep(step + 1)}><ChevronRight size={17}/></button>
+          <select aria-label="Скорость воспроизведения" disabled={count < 2 || busy} value={delay} onChange={e => setDelay(Number(e.target.value))}>
             <option value={2200}>0,5×</option><option value={1100}>1×</option><option value={550}>2×</option>
           </select>
-        </div>}
-        <div className="studio-outcome">
-          <div className="studio-outcome-status">{entry ? <><Check size={15}/> Сохранено <Link to="/history">Открыть историю <ArrowRight size={13}/></Link></> :
-            result ? 'Результат учебного примера' : pending ? 'Идёт вычисление…' : 'Для решения задайте параметры и нажмите «Вычислить и сохранить».'}</div>
-          {result ? <dl>
-            <div><dt>Корень x</dt><dd className="equation-answer">≈ {displayNumber(result.root)}</dd></div>
-            <div><dt>Невязка |f(x)|</dt><dd title={displayNumber(result.residual)}>{compactMetric(result.residual)}</dd></div>
-            <div><dt>Итераций</dt><dd>{result.iterations}</dd></div>
-          </dl> : entry && <p>{entry.summary}</p>}
         </div>
-      </section>
+        <div className="studio-outcome" aria-busy={busy}>
+          <div className="studio-outcome-status" role="status">
+            <span>{entry && !busy && <Check size={14} aria-hidden="true"/>}{stateLabel}</span>
+            {entry && <Link to="/history">Открыть историю <ArrowRight size={13}/></Link>}
+          </div>
+          <dl>
+            <div><dt>Корень x</dt><dd className="equation-answer">{metric(result ? '≈ ' + displayNumber(result.root) : entry?.summary)}</dd></div>
+            <div><dt>Невязка |f(x)|</dt><dd title={result ? displayNumber(result.residual) : undefined}>{metric(result ? compactMetric(result.residual) : undefined)}</dd></div>
+            <div><dt>Итераций</dt><dd>{metric(result ? String(result.iterations) : undefined)}</dd></div>
+          </dl>
+        </div>
+        <details className="studio-reading"><summary>Как читать график {view}</summary>
+          <p>{view === '3D' ? 'Горизонтальная ось x показывает аргумент, высота — значение f(x), глубина k — номер итерации. Каждое сечение соответствует одному шагу. ' :
+            'По горизонтали отложен x, по вертикали — f(x). В точке корня график касается или пересекает ось x. '}{method.reading}</p>
+          <p>Невязка |f(x)| показывает, насколько значение функции в найденной точке близко к нулю.</p>
+        </details>
+      </section></div>
       <form className="studio-form" onSubmit={submit}>
-        <h2><SlidersHorizontal size={19} aria-hidden="true" />Параметры</h2>
+        <div className="studio-form-head"><h2><SlidersHorizontal size={18} aria-hidden="true" />Параметры</h2>
+          <Link className="studio-reference" to={'/reference?tool=' + mode} aria-label={'Справка по методу: ' + equationTitles[mode]} title="Формулы и разобранный пример"><BookOpen size={17}/></Link>
+        </div>
         <div className="numeric-field"><label htmlFor="studio-example">Учебный пример</label>
           <select id="studio-example" value={example ?? ''} onChange={e => { if (e.target.value !== '') {
             const index = Number(e.target.value); update(exampleInputs(index), index); } }}>
@@ -233,8 +264,10 @@ function Workspace({ mode, navigation, restore }: { mode: EquationMode; navigati
               onChange={e => update({ derivative: e.target.value })} spellCheck={false} autoComplete="off" maxLength={512} /></div>
           </div></> : <div className="fields-grid">{field('a', 'Отрезок от a')}{field('b', 'До b')}</div>}
         <div className="fields-grid">{field('epsilon', 'Точность ε')}{field('maxIterations', 'Макс. итераций')}</div>
-        {error && <p className="inline-error" role="alert">{error}</p>}
-        <button type="submit" className="studio-submit" disabled={pending}>{pending ? 'Вычисление…' : 'Вычислить и сохранить'}<ArrowRight size={17}/></button>
+        <button type="submit" className="button button-primary studio-submit" disabled={pending}>{pending ? 'Вычисление…' : 'Вычислить и сохранить'}<ArrowRight size={17}/></button>
+        <p className={'studio-feedback' + (error ? ' has-error' : '')} role={error ? 'alert' : undefined}>
+          {error || method.check}
+        </p>
         <BracketPicker inputs={inputs} showBounds={newton} onBounds={update} onChoose={(a, b) => update(
           newton ? { x0: String(a / 2 + b / 2), a: String(a), b: String(b) } : { a: String(a), b: String(b) }
         )} />
@@ -242,6 +275,13 @@ function Workspace({ mode, navigation, restore }: { mode: EquationMode; navigati
       </form>
     </div>
     {result ? <IterationReport mode={mode} inputs={inputs} result={result} stepIndex={step} onStepChange={selectStep}/> :
-      <section className="studio-method-note"><h2>Формула метода</h2><p>{method.formula}</p></section>}
+      <section className="iteration-report studio-report-placeholder" aria-busy={busy}>
+        <article className="iteration-insight"><h2>Разбор шага</h2><p className="studio-preview-formula">{method.formula}</p>
+          {busy ? <><span className="sr-only">Загрузка шагов решения</span><i className="skeleton-line"/></> :
+            <p className="muted">Выполните расчёт, чтобы увидеть подстановку чисел и объяснение выбранного шага.</p>}</article>
+        <div className="iteration-log"><header><h2>Таблица итераций</h2></header>
+          <div className="studio-table-placeholder">{busy ? <><i className="skeleton-line"/><i className="skeleton-line"/><i className="skeleton-line"/></> :
+            <p className="muted">Здесь появятся последовательные приближения корня.</p>}</div></div>
+      </section>}
   </div>;
 }

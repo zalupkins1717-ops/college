@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, BookmarkPlus, BookOpen, Check, ChevronDown, Copy, Info, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { NumericField } from '../../shared/ui/NumericField';
 import type { HistoryEntry } from '../../shared/hooks/useHistory';
@@ -10,6 +10,7 @@ import { evaluate } from './model/evaluate';
 import type { Result } from './model/evaluate';
 import { useCalculationHistory } from './useCalculationHistory';
 import GeometryPreview from './components/GeometryPreview';
+import './calculators.css';
 
 export default function CalculatorPage({ id }: { id: CalculatorId }) {
   const calculator = getCalculator(id);
@@ -18,8 +19,23 @@ export default function CalculatorPage({ id }: { id: CalculatorId }) {
   const [digits, setDigits] = useState(2);
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [notice, setNotice] = useState('');
-  const { record, restored: markRestored, saved, storageError, serverResult } = useCalculationHistory(id);
+  const { record, restored: markRestored, invalidate, saveState, storageError, serverResult } = useCalculationHistory(id);
   const [copyState, setCopyState] = useState(false);
+
+  const [preview, setPreview] = useState<{ result: Result; error: string | null }>(() => ({
+    result: evaluate(id, getDefaults(id), 2), error: null,
+  }));
+  const updatePreview = useCallback((values: Inputs, precision: number) => {
+    try {
+      const result = evaluate(id, values, precision);
+      setPreview({ result, error: null });
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Проверьте исходные данные.';
+      setPreview(previous => ({ result: previous.result, error: message }));
+      return false;
+    }
+  }, [id]);
 
   useEffect(() => {
     const restored = (location.state as { restore?: HistoryEntry } | null)?.restore;
@@ -30,10 +46,11 @@ export default function CalculatorPage({ id }: { id: CalculatorId }) {
       const restoredInputs = { ...getDefaults(id), ...previous };
       setInputs(restoredInputs);
       setDigits(restoredDigits);
-      markRestored(restoredInputs, restoredDigits);
+      if (updatePreview(restoredInputs, restoredDigits)) markRestored(restoredInputs, restoredDigits);
+      else invalidate();
       setNotice('Исходные данные восстановлены из истории');
     }
-  }, [id, location.state, markRestored]);
+  }, [id, location.state, markRestored, invalidate, updatePreview]);
 
   useEffect(() => {
     if (!notice) return;
@@ -41,22 +58,23 @@ export default function CalculatorPage({ id }: { id: CalculatorId }) {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const calculation = useMemo(() => {
-    try { return { result: evaluate(id, inputs, digits), error: null }; }
-    catch (error) { return { result: null, error: error instanceof Error ? error.message : 'Проверьте исходные данные' }; }
-  }, [id, inputs, digits]);
-
   const apply = (next: Inputs, precision = digits) => {
     setInputs(next);
     setDigits(precision);
-    record(next, precision);
+    if (updatePreview(next, precision)) record(next, precision);
+    else invalidate();
   };
   const update = (key: string, value: string) => apply({ ...inputs, [key]: value });
   const reset = () => {
     apply(getDefaults(id));
     setNotice('Восстановлены значения из примера');
   };
-  const result = serverResult ?? calculation.result;
+  const result = serverResult ?? preview.result;
+  const saved = saveState === 'saved';
+  const saving = saveState === 'saving';
+  const feedback = preview.error ? 'Показан предыдущий результат. ' + preview.error
+    : storageError || (saving ? 'Сохраняем расчёт…' : saved ? 'Расчёт сохранён в истории.'
+      : saveState === 'pending' ? 'Изменения готовы к сохранению.' : 'Предпросмотр исходных данных.');
   const summary = result ? `${result.label}: ${result.value}${result.unit ? ` ${result.unit}` : ''}` : '';
   const textResult = result ? [calculator.title, summary, ...result.metrics.map((metric) => `${metric.label}: ${metric.value} ${metric.unit ?? ''}`), result.interval ? `${result.interval.label}: ${result.interval.value}` : '', ...result.steps.map((step) => step.formula)].filter(Boolean).join('\n') : '';
   const copy = async () => {
@@ -66,20 +84,16 @@ export default function CalculatorPage({ id }: { id: CalculatorId }) {
       setTimeout(() => setCopyState(false), 2000);
     } catch { setNotice('Не удалось скопировать. Выделите результат и скопируйте вручную.'); }
   };
-  const save = () => { if (result) record(inputs, digits, true); };
-  const showFormulas = () => {
-    setFormulaOpen(true);
-    setTimeout(() => document.getElementById('calculation-method')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-  };
+  const save = () => { if (!preview.error) record(inputs, digits, true); };
   const field = (key: string, label: string, symbol?: string, suffix?: string, hint?: string) => <NumericField key={key} name={key} value={inputs[key] ?? ''} onChange={(value) => update(key, value)} label={label} symbol={symbol} suffix={suffix} hint={hint} />;
 
   return <>
     <header className="page-heading">
       <div><h1>{calculator.title}</h1><p className="page-description">{calculator.description}</p></div>
-      <button className="button button-secondary method-button" onClick={showFormulas}><BookOpen size={17} /> Формулы</button>
+      <Link className="button button-secondary method-button" to={'/reference?tool=' + id}><BookOpen size={17} /> Формулы</Link>
     </header>
 
-    <div className="calculator-workspace">
+    <div className="calculator-workspace stable-calculator">
       <div className="input-column">
         <section className="panel inputs-panel" aria-labelledby="inputs-title">
           <div className="panel-heading"><h2 id="inputs-title">Исходные данные</h2>
@@ -114,9 +128,9 @@ export default function CalculatorPage({ id }: { id: CalculatorId }) {
       </div>
 
       <div className="result-column">
-        {result ? <section className="result-panel" aria-labelledby="result-title" aria-live="polite" aria-atomic="true">
-          <div className="result-heading"><h2 id="result-title">Результат</h2><span>Авторасчёт</span></div>
-          <p className="result-label">{result.label}</p><div className="main-result"><span>{result.value}</span>{result.unit && <span className="result-unit">{result.unit}</span>}</div>
+        <section className="result-panel" aria-labelledby="result-title">
+          <div className="result-heading"><h2 id="result-title">Результат</h2><span>{preview.error ? 'Предыдущие данные' : 'Авторасчёт'}</span></div>
+          <p className="result-label">{result.label}</p><div className="main-result"><span title={result.value}>{result.value}</span>{result.unit && <span className="result-unit">{result.unit}</span>}</div>
           <p className="result-expression">{result.expression}{result.unit ? ` ${result.unit}` : ''}</p>
           <div className="metrics-grid">{result.metrics.map((metric) => <div className="metric" key={metric.label}><p>{metric.label}</p><div>{metric.value}<span>{metric.unit}</span></div></div>)}</div>
           {result.interval && <div className="interval-result"><p>{result.interval.label}</p><strong>{result.interval.value}</strong><span className="interval-line"><i /><i /><i /></span></div>}
@@ -124,9 +138,11 @@ export default function CalculatorPage({ id }: { id: CalculatorId }) {
             {result.status.kind === 'success' ? <ShieldCheck size={19} /> : result.status.kind === 'warning' ? <TriangleAlert size={19} /> : <Info size={19} />}
             <div><strong>{result.status.title}</strong><p>{result.status.text}</p></div>
           </div>}
-          <div className="result-actions"><button className="button button-primary" onClick={save} disabled={saved}>{saved ? <Check size={17} /> : <BookmarkPlus size={17} />}{saved ? 'Сохранено в историю' : 'Сохранить расчёт'}</button><button className="button icon-button" onClick={copy} aria-label="Скопировать результат" title="Скопировать результат">{copyState ? <Check size={17} /> : <Copy size={17} />}</button></div>
-        </section> : <section className="result-panel invalid-result" aria-live="polite"><span className="invalid-icon"><TriangleAlert size={28} /></span><h2>Проверьте исходные данные</h2><p>{calculation.error}</p><span>Результат появится после исправления значений.</span></section>}
-        {storageError && <p className="inline-error" role="alert">{storageError}</p>}
+          <div className={'calc-feedback' + (preview.error || storageError ? ' has-error' : '')} role="status" aria-atomic="true">
+            <span>{feedback}</span>{saving && <i className="calc-skeleton" aria-hidden="true" />}
+          </div>
+          <div className="result-actions"><button className="button button-primary" onClick={save} disabled={saved || saving || !!preview.error}>{saved ? <Check size={17} /> : <BookmarkPlus size={17} />}{saved ? 'Сохранено' : 'Сохранить расчёт'}</button><button className="button icon-button" onClick={copy} disabled={!!preview.error} aria-label="Скопировать результат" title="Скопировать результат">{copyState ? <Check size={17} /> : <Copy size={17} />}</button></div>
+        </section>
         <div className="precision-control"><span>Знаков после запятой</span><select value={digits} aria-label="Точность отображения" onChange={(event) => apply(inputs, Number(event.target.value))}>{[2, 3, 4, 6].map((count) => <option key={count} value={count}>{count}</option>)}</select></div>
         <p className="precision-note"><Info size={13} /> Вычисления выполняются без промежуточного округления.</p>
       </div>
@@ -134,7 +150,7 @@ export default function CalculatorPage({ id }: { id: CalculatorId }) {
 
     <section className={`panel method-panel ${formulaOpen ? 'is-open' : ''}`} id="calculation-method">
       <button className="method-toggle" aria-expanded={formulaOpen} aria-controls="method-content" onClick={() => setFormulaOpen(!formulaOpen)}><span className="method-label"><BookOpen size={18} /><strong>Ход решения</strong></span><ChevronDown size={18} /></button>
-      {formulaOpen && <div className="method-content" id="method-content">{result ? <MethodSteps result={result} /> : <p className="muted">Исправьте исходные данные, чтобы увидеть решение.</p>}<p className="method-footnote">r — граница относительной погрешности по номинальному результату. Δ и δ — фактические погрешности по точному значению. Границы интервалов при отображении округляются наружу.</p></div>}
+      {formulaOpen && <div className="method-content" id="method-content"><MethodSteps result={result} /><p className="method-footnote">r — граница относительной погрешности по номинальному результату. Δ и δ — фактические погрешности по точному значению. Границы интервалов при отображении округляются наружу.</p></div>}
     </section>
     <div className={`toast ${notice ? 'visible' : ''}`} role="status">{notice && <><Check size={16} />{notice}</>}</div>
   </>;

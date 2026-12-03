@@ -1,0 +1,12 @@
+.function-plot-stage { position: relative; width: 100%; height: clamp(267px, 30vw, 360px); min-width: 0; background: #fff; }
+.function-plot-stage svg.plot-surface { width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.function-plot-stage svg.plot-surface[data-dragging] { cursor: grabbing; }
+.function-plot-stage svg.plot-surface:focus-visible { outline: 2px solid #1d4ed8; outline-offset: -2px; }
+.function-plot-stage .plot-expand-button { position: absolute; top: 6px; left: 8px; width: 35px; height: 34px; display: grid; place-items: center; padding: 0; border: 1px solid #d5d8de; border-radius: 6px; color: #404754; background: #fff; cursor: pointer; }
+.function-plot-stage .plot-expand-button:hover { background: #f0f1f3; color: #1d4ed8; }
+.function-plot-footer { min-height: 65px; padding: 8px 10px 0; box-sizing: border-box; }
+.function-plot-footer p { margin: 0; color: #505a69; font-size: 12px; }
+.numerical-plot.graph-expanded { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; min-width: 0; height: 100dvh; width: 100%; margin: 0; padding: 12px; background: white; }
+.numerical-plot.graph-expanded .function-plot-stage { flex: 1; min-height: 0; }
+.numerical-plot.graph-expanded .function-plot-footer { flex: none; }
+

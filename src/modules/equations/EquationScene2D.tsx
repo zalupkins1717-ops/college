@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
-import { Focus, Minus, Plus, RotateCcw } from 'lucide-react';
+import type { KeyboardEvent } from 'react';
+import { PlotControls } from '../../shared/ui/PlotControls';
+import { usePlotGestures, type Position } from '../../shared/ui/plotGestures';
+import { transformPlot, type Viewport } from '../../shared/ui/plotViewport';
+import { GraphPoints } from './GraphPoints';
 import { axisTicks, horizontalRange, inspectCurve, methodDrawing, verticalRange } from './planeGeometry';
 import type { EquationMode, EquationResult } from './solve';
 import './scene2d.css';
@@ -34,18 +37,19 @@ function axisTitle(name: string, offset: number) {
 }
 
 function Plane({ mode, inputs, result, stepIndex }: Props) {
-  const [windowX, setWindowX] = useState<Range>();
+  const [manual, setManual] = useState<Viewport>();
+  const [focusX, setFocusX] = useState<Range>();
   const [probe, setProbe] = useState<number>();
   const [pinned, setPinned] = useState(false);
-  const [width, setWidth] = useState(640);
+  const [{ width, height }, setSize] = useState({width:640,height:340});
   const holder = useRef<HTMLDivElement>(null);
   const clip = useId();
   useEffect(() => {
     const element = holder.current;
     if (!element) return;
     const resize = () => {
-      const current = element.clientWidth;
-      if (current > 0) setWidth(current);
+      const w = element.clientWidth, h = element.clientHeight;
+      if (w > 0 && h > 0) setSize(prev => prev.width === w && prev.height === h ? prev : {width:w, height:h});
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -54,19 +58,18 @@ function Plane({ mode, inputs, result, stepIndex }: Props) {
   }, []);
 
   const domain = useMemo(() => horizontalRange(mode, inputs, result), [mode, inputs, result]);
-  const [low, high] = windowX ?? domain;
+  const [low, high] = manual?.x ?? focusX ?? domain;
   const curve = useMemo(() => inspectCurve(inputs.expression, low, high), [inputs.expression, low, high]);
   const step = result?.steps[stepIndex];
   const drawing = useMemo(() => curve.evaluate
     ? methodDrawing(mode, inputs, step, curve.evaluate, [low, high]) : { marks: [] },
     [mode, inputs, step, curve, low, high]);
-  const [floor, ceiling] = verticalRange(curve.envelope ?? [-1, 1], drawing, low, high);
+  const [floor, ceiling] = manual?.y ?? verticalRange(curve.envelope ?? [-1, 1], drawing, low, high);
 
-  const height = width < 440 ? 267 : clamp(width * 0.53, 300, 385);
   const yTicks = axisTicks(floor, ceiling, 6);
   const yOffset = tickOffset(yTicks);
-  const left = Math.min(width * 0.2, Math.max(37, ...yTicks.map(y => short(y - yOffset).length * 7 + 12)));
-  const right = Math.max(left + 1, width - 18), top = 27, bottom = height - 31;
+  const left = Math.min(64,width * .2);
+  const right = Math.max(left + 1, width - 18), top = 48, bottom = height - 31;
   const px = (x: number) => left + clamp(ratio(x, low, high), -4, 5) * (right - left);
   const py = (y: number) => bottom - clamp(ratio(y, floor, ceiling), -4, 5) * (bottom - top);
   const xTicks = axisTicks(low, high, Math.max(3, Math.floor((right - left) / 78)));
@@ -91,14 +94,20 @@ function Plane({ mode, inputs, result, stepIndex }: Props) {
   function setRange(from: number, to: number) {
     const delta = to - from;
     if (!Number.isFinite(delta) || delta <= 0 || from + delta / 320 === from || to - delta / 320 === to) return;
-    setWindowX([from, to]);
+    setManual(undefined);
+    setFocusX([from, to]);
     setProbe(undefined);
     setPinned(false);
   }
-  function zoom(factor: number) {
-    const center = pinned && probe !== undefined ? probe : (low / 2 + high / 2);
-    setRange(center + (low - center) * factor, center + (high - center) * factor);
+  function transform(scale: number, from: Position, to = from) {
+    setManual(previous => transformPlot(previous ?? {x:[low,high],y:[floor,ceiling]}, {left,right,top,bottom}, scale, from, to));
+    setProbe(undefined);
+    setPinned(false);
   }
+  function zoom(scale: number) {
+    transform(scale, {x: pinned && probe !== undefined ? px(probe) : (left+right)/2, y:(top+bottom)/2});
+  }
+  function reset() { setManual(undefined); setFocusX(undefined); setProbe(undefined); setPinned(false); }
   function focusStep() {
     if (!step) return;
     const anchor = step.a ?? step.previousX ?? step.x;
@@ -107,14 +116,22 @@ function Plane({ mode, inputs, result, stepIndex }: Props) {
     const pad = Math.max(hi * 0.26 - lo * 0.26, Math.max(Math.abs(lo), 1) * Number.EPSILON * 5000);
     setRange(lo - pad, hi + pad);
   }
-  function atPointer(event: PointerEvent<SVGSVGElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const dx = (event.clientX - rect.left) * width / rect.width;
-    if (dx < left || dx > right) return undefined;
-    const mix = (dx - left) / (right - left);
-    return low * (1 - mix) + high * mix;
+  function atPointer(at: Position) {
+    if (at.x < left || at.x > right || at.y < top || at.y > bottom) return undefined;
+    const mix = (at.x - left)/(right-left);
+    return low*(1-mix) + high*mix;
   }
+  const gestures = usePlotGestures({
+    transform,
+    hover: at => { if (!pinned) setProbe(at ? atPointer(at) : undefined); },
+    tap: at => { const x = atPointer(at); setProbe(x); setPinned(x !== undefined && !pinned); },
+  });
   function keyboard(event: KeyboardEvent<SVGSVGElement>) {
+    if (['+', '=', '-', 'Home'].includes(event.key)) {
+      event.preventDefault();
+      if (event.key === 'Home') reset(); else zoom(event.key === '-' ? 1/1.35 : 1.35);
+      return;
+    }
     if (event.key === 'Escape') { setProbe(undefined); setPinned(false); return; }
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
@@ -131,12 +148,9 @@ function Plane({ mode, inputs, result, stepIndex }: Props) {
     <div className="mera-plane-frame" ref={holder}>
       {curve.error ? <div className="mera-plane-error" style={{ minHeight: height }} role="status">
         <strong>График пока не построен</strong><span>{curve.error}</span>
-      </div> : <svg className="mera-plane-svg" viewBox={`0 0 ${width} ${height}`} role="group" tabIndex={0}
+      </div> : <svg ref={gestures} className="mera-plane-svg" viewBox={`0 0 ${width} ${height}`} role="group" tabIndex={0}
         aria-label={`2D-график функции ${inputs.expression}. Горизонтальная ось x, вертикальная ось f(x). Стрелки перемещают указатель.`}
-        aria-keyshortcuts="ArrowLeft ArrowRight Escape" onKeyDown={keyboard}
-        onPointerMove={event => { if (!pinned && event.pointerType !== 'touch') setProbe(atPointer(event)); }}
-        onPointerLeave={() => { if (!pinned) setProbe(undefined); }}
-        onPointerUp={event => { const x = atPointer(event); setProbe(x); setPinned(x !== undefined && !pinned); }}>
+        aria-keyshortcuts="ArrowLeft ArrowRight Escape + - Home" onKeyDown={keyboard}>
         <defs><clipPath id={clip}><rect x={left} y={top} width={right - left} height={bottom - top}/></clipPath></defs>
         <rect x={left} y={top} width={right - left} height={bottom - top} className="mp-backdrop"/>
         {xTicks.map(x => <g key={x}>
@@ -191,13 +205,10 @@ function Plane({ mode, inputs, result, stepIndex }: Props) {
         <text className="mp-axis-name" x={right - 1} y={clamp(zero - 7, top + 11, bottom - 4)} textAnchor="end">{axisTitle('x', xOffset)}</text>
       </svg>}
     </div>
-    {!curve.error && <div className="mp-tools" aria-label="Масштаб графика">
-      <button title="Уменьшить масштаб" aria-label="Уменьшить масштаб 2D" type="button" onClick={() => zoom(1.6)}><Minus size={16}/></button>
-      <button title="Увеличить масштаб" aria-label="Увеличить масштаб 2D" type="button" onClick={() => zoom(1/1.6)}><Plus size={16}/></button>
-      {step && <button title="Приблизить текущий шаг" aria-label="Приблизить текущий шаг" type="button" onClick={focusStep}><Focus size={16}/></button>}
-      <button title="Исходный масштаб" aria-label="Вернуть исходный масштаб 2D" type="button" disabled={!windowX}
-        onClick={() => { setWindowX(undefined); setProbe(undefined); setPinned(false); }}><RotateCcw size={15}/></button>
-    </div>}
+    {(!curve.error || manual || focusX) && <>
+      <PlotControls name="2D" zoom={zoom} reset={reset} focusStep={step ? focusStep : undefined}/>
+      <GraphPoints mode={mode} result={result} step={step}/>
+    </>}
     {!curve.error && <div className="mp-footer">
       <div className="mp-legend"><span><i className="mp-key-curve"/>f(x)</span>
         {(drawing.marks.length > 0 || a !== undefined) && <span><i className="mp-key-step"/>{constructionLabel}</span>}
@@ -205,7 +216,7 @@ function Plane({ mode, inputs, result, stepIndex }: Props) {
         {mark && <span><i className="mp-key-estimate"/>Приближение</span>}
         {result && <span><i className="mp-key-root"/>Корень</span>}
       </div>
-      <div className="mp-readout">{probe === undefined ? 'Коснитесь графика, чтобы узнать координаты' :
+      <div className="mp-readout">{probe === undefined ? 'Щипок или колесо — масштаб. Перетаскивание — сдвиг. Нажмите точку для координат.' :
         <>x = {precise(probe)}<span> · </span>f(x) = {Number.isFinite(probeValue) ? precise(probeValue) : 'не определена'}</>}</div>
     </div>}
   </section>;

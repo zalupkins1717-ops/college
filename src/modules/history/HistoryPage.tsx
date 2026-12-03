@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import LoadingPanel from '../../shared/ui/LoadingPanel';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Download, History, RotateCcw, Trash2 } from 'lucide-react';
 import type { HistoryEntry } from '../../shared/hooks/useHistory';
@@ -83,7 +84,7 @@ export default function HistoryPage({ status, hasMore, onLoadMore, onRefresh, re
         {readError && <button type="button" className="button button-secondary" onClick={onRefresh}>Обновить историю</button>}
       </div>}
 
-      {status === 'initial' ? <p role="status">Загрузка истории…</p> : entries.length > 0 ? (
+      {status === 'initial' ? <LoadingPanel label="Загрузка истории расчётов" variant="history" /> : entries.length > 0 ? (
         <>
           <div className="history-actions">
             <p className="history-count">Показано расчётов: {entries.length}</p>

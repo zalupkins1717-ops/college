@@ -1,35 +1,28 @@
 .scene3d { min-width: 0; width: 100%; }
 .scene3d-stage {
-  position: relative; width: 100%; height: clamp(294px, 30vw, 390px); overflow: hidden;
-  background: radial-gradient(ellipse at 42% 55%, #fff 10%, #f5faf9 100%);
+  position: relative; width: 100%; height: var(--eq-stage-h, clamp(267px, 30vw, 385px)); overflow: hidden;
+  background: radial-gradient(ellipse at 42% 55%, #fff 10%, #fafafb 100%);
 }
 .scene3d-view { display: block; width: 100%; height: 100%; outline-offset: -3px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-.scene3d-view.is-dragging { cursor: grabbing; }
-.scene3d-view:focus-visible { outline: 2px solid #09776e; }
-.scene3d-tick, .scene3d-axis-title { font-family: inherit; fill: #465e65; paint-order: stroke; stroke: #f5faf9; stroke-width: 2.5px; stroke-linejoin: round; pointer-events: none; }
+.scene3d-view[data-dragging] { cursor: grabbing; }
+.scene3d-view:focus-visible { outline: 2px solid #1d4ed8; }
+.scene3d-tick, .scene3d-axis-title { font-family: inherit; fill: #47505e; paint-order: stroke; stroke: #fafafb; stroke-width: 2.5px; stroke-linejoin: round; pointer-events: none; }
 .scene3d-tick { font-size: 11px; font-variant-numeric: tabular-nums; }
-.scene3d-axis-title { font-size: 13px; font-weight: 650; fill: #183d46; }
+.scene3d-axis-title { font-size: 13px; font-weight: 650; fill: #283242; }
 .scene3d-active-label { font-family: inherit; font-size: 12px; font-weight: 650; fill: #9c3d12; paint-order: stroke; stroke: #fffaf4; stroke-width: 3px; stroke-linejoin: round; }
-.scene3d-tools { position: absolute; top: 10px; right: 12px; display: flex; padding: 2px; border: 1px solid #ccdcdb; border-radius: 8px; background: rgba(255,255,255,.92); }
-.scene3d-tools button { display: grid; place-items: center; padding: 0; width: 34px; min-height: 32px; border: 0; border-radius: 5px; color: #355a5d; background: transparent; cursor: pointer; }
-.scene3d-tools button:hover { background: #e6f4f1; }
-.scene3d-tools button:focus-visible { outline: 2px solid #0b8175; outline-offset: -2px; }
-.scene3d-tools button:disabled { opacity: .35; cursor: default; }
 .scene3d-error { display: grid; place-content: center; padding: 20px; text-align: center; height: 100%; color: #715335; }
-.scene3d-caption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 18px; padding: 10px 15px; border-top: 1px solid #dfe9e8; }
+.scene3d-caption { box-sizing: border-box; height: var(--eq-caption-h, 72px); overflow-y: auto; align-content: center; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 18px; padding: 10px 15px; border-top: 1px solid #e0e2e6; }
 .scene3d-legend, .scene3d-legend > span, .scene3d-caption p { display: flex; align-items: center; }
 .scene3d-legend { flex-wrap: wrap; gap: 5px 15px; }
-.scene3d-legend > span { gap: 6px; font-size: 12px; font-weight: 550; color: #375257; }
+.scene3d-legend > span { gap: 6px; font-size: 12px; font-weight: 550; color: #3e4754; }
 .scene3d-legend i { display: inline-block; flex: none; }
-.scene3d-line { width: 17px; height: 3px; border-radius: 2px; background: #0b8078; }
+.scene3d-line { width: 17px; height: 3px; border-radius: 2px; background: #1d4ed8; }
 .scene3d-line.is-build { background: #ba521c; }
-.scene3d-diamond { width: 8px; height: 8px; background: #20457d; transform: rotate(45deg); border-radius: 1px; }
-.scene3d-caption p { gap: 6px; margin: 0; font-size: 12px; line-height: 1.4; color: #546b70; }
+.scene3d-diamond { width: 8px; height: 8px; background: #18243b; transform: rotate(45deg); border-radius: 1px; }
+.scene3d-caption p { gap: 6px; margin: 0; font-size: 12px; line-height: 1.4; color: #536071; }
 .scene3d-caption p svg { flex: none; }
 @media (max-width: 620px) {
-  .scene3d-stage { height: 290px; }
-  .scene3d-tools { top: 7px; right: 8px; }
-  .scene3d-tools button { width: 38px; min-height: 37px; }
+  .scene3d-stage { height: var(--eq-stage-h, 267px); }
   .scene3d-caption { gap: 5px; padding: 8px 10px; }
   .scene3d-tick { font-size: 10px; }
 }

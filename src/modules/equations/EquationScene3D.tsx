@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
-import { Minus, Plus, RotateCcw, Rotate3D } from 'lucide-react';
+import type { KeyboardEvent, ReactNode } from 'react';
+import { Rotate3D } from 'lucide-react';
+import { usePlotGestures } from '../../shared/ui/plotGestures';
+import { PlotControls } from '../../shared/ui/PlotControls';
 import type { EquationStep } from './solve';
 import { sceneDomain, visibleSteps, type SceneDomain, type SceneProps } from './sceneGeometry';
+import { GraphPoints } from './GraphPoints';
 import './scene3d.css';
 
 type WorldPoint = [number, number, number]; // x, k, f(x)
@@ -12,7 +15,7 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 const compact = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 3, useGrouping: false });
 const format = (n: number) => n !== 0 && (Math.abs(n) < .001 || Math.abs(n) >= 1e5)
   ? n.toExponential(1).replace('.', ',') : compact.format(n);
-const orange = '#ba521c', teal = '#0b8078', ink = '#20457d';
+const orange = '#ba521c', blue = '#1d4ed8', ink = '#18243b';
 const labels = { bisection: 'Отрезок и середина', chord: 'Хорда', newton: 'Касательная' };
 
 function useViewport() {
@@ -77,11 +80,11 @@ function Drawing({ domain, mode, result, stepIndex, camera, width, height }: Omi
   for (let i = 0; i <= 6; i++) {
     const xi = xmin + 2.8 * i / 6, ki = kmin + 1.8 * i / 6, fi = fmin + 1.54 * i / 6;
     grid.push(<g key={i}>
-      {line([[xi,kmin,fmin],[xi,kmax,fmin]], '#cfdfdf')}
-      {line([[xi,back,fmin],[xi,back,fmax]], '#cfdfdf')}
-      {line([[xmin,ki,fmin],[xmax,ki,fmin]], '#cfdfdf')}
-      {line([[xmin,back,fi],[xmax,back,fi]], '#d9e3e3')}
-      {line([[side,kmin,fi],[side,kmax,fi]], '#d9e3e3')}
+      {line([[xi,kmin,fmin],[xi,kmax,fmin]], '#d6d9df')}
+      {line([[xi,back,fmin],[xi,back,fmax]], '#d6d9df')}
+      {line([[xmin,ki,fmin],[xmax,ki,fmin]], '#d6d9df')}
+      {line([[xmin,back,fi],[xmax,back,fi]], '#dee1e6')}
+      {line([[side,kmin,fi],[side,kmax,fi]], '#dee1e6')}
     </g>);
   }
   const ticks = width < 450 ? [0,1] : [0,.5,1];
@@ -112,23 +115,37 @@ function Drawing({ domain, mode, result, stepIndex, camera, width, height }: Omi
               {dot(at(a,0),color,isActive ? 3 : 1.5)}{dot(at(b,0),color,isActive ? 3 : 1.5)}</>;
       }
     }
+    let pointLabels: ReactNode;
+    if (isActive && step) {
+      const names = mode === 'newton'
+        ? [{ x:step.previousX, y:step.previousFx, name:'xₙ' }]
+        : [{ x:step.a, y:step.fa, name:'A' }, { x:step.b, y:step.fb, name:'B' }];
+      let previous: number[] | undefined;
+      pointLabels = names.map(({x:u,y:z,name}) => {
+        if (u === undefined || z === undefined) return null;
+        const world = at(u,z), position = project(world);
+        if (previous && Math.hypot(previous[0]-position[0], previous[1]-position[1]) < 22) return null;
+        previous = position;
+        return <g key={name}>{dot(world,orange,3.8)}{text(world,name,5,-7,true)}</g>;
+      });
+    }
     const showRoot = result && (!step || step.k === last);
     let root: ReactNode;
     if (showRoot) {
       const [rx,ry] = project(at(result.root,0));
-      root = <rect x={rx-3.7} y={ry-3.7} width="7.4" height="7.4" rx=".7" transform={`rotate(45 ${rx} ${ry})`}
+      root = <rect x={rx-4.2} y={ry-4.2} width="8.4" height="8.4" rx=".7" transform={`rotate(45 ${rx} ${ry})`}
         fill={ink} stroke="white" strokeWidth="1.25"><title>Корень x ≈ {format(result.root)}</title></rect>;
     }
     layers.push({ depth: kv * cx, key: 'layer-' + (step?.k ?? 0),
       node: <g data-layer={step?.k ?? 0} data-selected={isActive || undefined}>
         {isActive && plane([[xmin,kv,fmin],[xmax,kv,fmin],[xmax,kv,fmax],[xmin,kv,fmax]], 'rgba(255,195,126,0.055)')}
-        {step && line([[xmin,kv,f(0)],[xmax,kv,f(0)]],isActive ? '#d2a77f' : '#d8e1de',1, isActive ? '4 3' : undefined)}
-        {!step ? curve(teal,3.2) : isActive ? curve('#72aba2',1.65) : curve('#b7d4ce',1,true)}
+        {step && line([[xmin,kv,f(0)],[xmax,kv,f(0)]],isActive ? '#d2a77f' : '#dadce2',1, isActive ? '4 3' : undefined)}
+        {!step ? curve(blue,3.2) : isActive ? curve('#7491d4',1.65) : curve('#c0cce6',1,true)}
         {construction}
         {step && <>{line([at(step.x,0),at(step.x,step.fx)],color,isActive ? 1.65 : 1,'3 3')}
           {dot(at(step.x,0),color,isActive ? 5 : 2.2)}
-          {isActive && dot(at(step.x,step.fx),teal,3)}</>}
-        {root}
+          {isActive && dot(at(step.x,step.fx),blue,3)}</>}
+        {pointLabels}{root}
       </g> });
   }
   layer(undefined);
@@ -139,20 +156,20 @@ function Drawing({ domain, mode, result, stepIndex, camera, width, height }: Omi
   const marker = active && project([x(active.x), k(active.k), f(0)]);
   const labelRight = marker && marker[0] < width * .64;
   return <>
-    {plane([[xmin,kmin,fmin],[xmin,kmax,fmin],[xmax,kmax,fmin],[xmax,kmin,fmin]], '#e8f1f0')}
-    {plane([[xmin,back,fmin],[xmax,back,fmin],[xmax,back,fmax],[xmin,back,fmax]], '#f3f8f7')}
-    {plane([[side,kmin,fmin],[side,kmax,fmin],[side,kmax,fmax],[side,kmin,fmax]], '#eef5f4')}
+    {plane([[xmin,kmin,fmin],[xmin,kmax,fmin],[xmax,kmax,fmin],[xmax,kmin,fmin]], '#f0f1f3')}
+    {plane([[xmin,back,fmin],[xmax,back,fmin],[xmax,back,fmax],[xmin,back,fmax]], '#f8f9fa')}
+    {plane([[side,kmin,fmin],[side,kmax,fmin],[side,kmax,fmax],[side,kmin,fmax]], '#f5f6f7')}
     {grid}
-    {plane([[xmin,kmin,f(0)],[xmax,kmin,f(0)],[xmax,kmax,f(0)],[xmin,kmax,f(0)]], 'rgba(96,164,162,0.055)')}
-    {line([[xmin,kmin,f(0)],[xmax,kmin,f(0)]],'#789396',1.4)}
-    {line([[xmin,front,fmin],[xmax,front,fmin]],'#839a9b',1.15)}
-    {line([[edge,kmin,fmin],[edge,kmax,fmin]],'#839a9b',1.15)}
-    {line([[zside,front,fmin],[zside,front,fmax]],'#839a9b',1.15)}
+    {plane([[xmin,kmin,f(0)],[xmax,kmin,f(0)],[xmax,kmax,f(0)],[xmin,kmax,f(0)]], 'rgba(111,116,128,0.055)')}
+    {line([[xmin,kmin,f(0)],[xmax,kmin,f(0)]],'#798393',1.4)}
+    {line([[xmin,front,fmin],[xmax,front,fmin]],'#8c929c',1.15)}
+    {line([[edge,kmin,fmin],[edge,kmax,fmin]],'#8c929c',1.15)}
+    {line([[zside,front,fmin],[zside,front,fmax]],'#8c929c',1.15)}
     {layers.map(l => <g key={l.key}>{l.node}</g>)}
     {marker && active && <g aria-hidden="true">
       <path d={`M${marker[0]},${marker[1]-5} l${labelRight ? 13 : -13},-16`} stroke={orange} fill="none" strokeWidth="1.1"/>
       <text x={marker[0] + (labelRight ? 15 : -15)} y={marker[1]-19} textAnchor={labelRight ? 'start' : 'end'}
-        className="scene3d-active-label">Шаг {active.k}</text>
+        className="scene3d-active-label">Шаг {active.k} · {mode === 'bisection' ? 'c' : mode === 'newton' ? 'xₙ₊₁' : 'xₖ'}</text>
     </g>}
     {ticks.map(t => <g key={t}>{text([xmin+t*2.8, front, fmin],format(minX*(1-t) + maxX*t),0,14)}</g>)}
     {text([0,front,fmin],'x',0,29,true)}
@@ -164,9 +181,6 @@ function Drawing({ domain, mode, result, stepIndex, camera, width, height }: Omi
   </>;
 }
 
-type Finger = { x: number; y: number };
-function distance(points: Finger[]) { return Math.hypot(points[0].x-points[1].x, points[0].y-points[1].y); }
-
 export default function EquationScene3D({ mode, inputs, result, stepIndex }: SceneProps) {
   const { ref, width, height } = useViewport();
   const scene = useMemo(() => {
@@ -174,45 +188,13 @@ export default function EquationScene3D({ mode, inputs, result, stepIndex }: Sce
     catch (e) { return { error: e instanceof Error ? e.message : 'Проверьте формулу и границы графика.' }; }
   }, [mode,inputs,result]);
   const [camera, setCamera] = useState(initialCamera);
-  const fingers = useRef(new Map<number, Finger>());
-  const [dragging,setDragging] = useState(false);
   const orbit = (dx: number,dy: number) => setCamera(prev => ({ ...prev,
     yaw: (prev.yaw + dx) % (2 * Math.PI), pitch: clamp(prev.pitch + dy,.09,1.26) }));
   const zoom = (scale: number) => setCamera(prev => ({ ...prev, zoom: clamp(prev.zoom * scale,.65,2.4) }));
-  useEffect(() => {
-    const host = ref.current;
-    if (!host) return;
-    // Keep ordinary wheel scrolling available. Trackpad pinch arrives as ctrl+wheel.
-    function wheel(event: WheelEvent) {
-      if (!event.ctrlKey && !event.metaKey) return;
-      event.preventDefault();
-      zoom(Math.exp(-clamp(event.deltaY,-150,150) * .007));
-    }
-    host.addEventListener('wheel',wheel,{passive:false});
-    return () => host.removeEventListener('wheel',wheel);
-  }, [ref]);
-
-  function pointerDown(e: PointerEvent<SVGSVGElement>) {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    fingers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    setDragging(true);
-  }
-  function move(e: PointerEvent<SVGSVGElement>) {
-    const previous = fingers.current.get(e.pointerId);
-    if (!previous) return;
-    const before = [...fingers.current.values()];
-    fingers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    const after = [...fingers.current.values()];
-    if (after.length === 2) {
-      const old = distance(before);
-      if (old > 1) zoom(distance(after)/old);
-    } else if (after.length === 1) orbit((e.clientX-previous.x)*.012,(e.clientY-previous.y)*.009);
-  }
-  function finish(e: PointerEvent<SVGSVGElement>) {
-    fingers.current.delete(e.pointerId);
-    setDragging(fingers.current.size > 0);
-  }
+  const gestures = usePlotGestures({
+    transform: scale => zoom(scale),
+    drag: (from,to) => orbit((to.x-from.x)*.012,(to.y-from.y)*.009),
+  });
   function key(e: KeyboardEvent<SVGSVGElement>) {
     switch (e.key) {
       case 'ArrowLeft': orbit(-.16,0); break;
@@ -229,23 +211,20 @@ export default function EquationScene3D({ mode, inputs, result, stepIndex }: Sce
   return <div className="scene3d">
     <div className="scene3d-stage" ref={ref}>
       {scene.domain ? <>
-        <svg className={dragging ? 'scene3d-view is-dragging' : 'scene3d-view'} viewBox={`0 0 ${width} ${height}`}
+        <svg ref={gestures} className="scene3d-view" viewBox={`0 0 ${width} ${height}`}
           tabIndex={0} role="img" aria-label="Трёхмерный график. Оси x, номер итерации k и значение функции f(x). Стрелки вращают график, плюс и минус изменяют масштаб, Home возвращает исходный ракурс."
-          onPointerDown={pointerDown} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish} onKeyDown={key}>
+          onKeyDown={key}>
           <Drawing {...{ domain:scene.domain,mode,result,stepIndex,camera,width,height }}/>
         </svg>
-        <div className="scene3d-tools" role="group" aria-label="Управление 3D-графиком">
-          <button type="button" aria-label="Уменьшить 3D-график" title="Уменьшить" disabled={camera.zoom <= .65} onClick={() => zoom(1/1.2)}><Minus size={16}/></button>
-          <button type="button" aria-label="Увеличить 3D-график" title="Увеличить" disabled={camera.zoom >= 2.4} onClick={() => zoom(1.2)}><Plus size={16}/></button>
-          <button type="button" aria-label="Сбросить ракурс 3D" title="Исходный ракурс" onClick={() => setCamera(initialCamera)}><RotateCcw size={15}/></button>
-        </div>
+        <GraphPoints mode={mode} spatial result={result} step={result?.steps[stepIndex]}/>
+        <PlotControls name="3D" zoom={zoom} reset={() => setCamera(initialCamera)}/>
       </> : <p className="scene3d-error" role="status">{scene.error}</p>}
     </div>
     {!!scene.domain && <div className="scene3d-caption">
       <div className="scene3d-legend"><span><i className="scene3d-line"/>График f(x)</span>
         {!!result?.steps.length && <span><i className="scene3d-line is-build"/>{labels[mode]}</span>}
         {result && <span><i className="scene3d-diamond"/>Корень</span>}</div>
-      <p><Rotate3D size={15} aria-hidden="true"/><span>Перетащите график для вращения. Ось k показывает номер шага.</span></p>
+      <p><Rotate3D size={15} aria-hidden="true"/><span>Вращение — перетаскивание. Масштаб — щипок или колесо. Ось k — шаг.{(result?.steps.length ?? 0) > 9 ? ' Для читаемости показано до 9 слоёв, включая выбранный.' : ''}</span></p>
     </div>}
   </div>;
 }

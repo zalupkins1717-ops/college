@@ -1,131 +1,135 @@
-export default function ReferencePage() {
-  return (
-    <>
-      <header className="page-heading">
-        <div>
-          <p className="eyebrow">СПРАВОЧНИК</p>
-          <h1>Формулы и обозначения</h1>
-          <p className="page-description">
-            Всё, что стоит за расчётами: от абсолютной погрешности до допустимого
-            интервала результата.
-          </p>
-        </div>
-      </header>
+import { useEffect, useRef } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowUpRight, Check, ChevronRight, Search, X } from 'lucide-react';
+import { guideGroups, guides, isToolId, toolIds } from './guides';
+import type { ToolId } from './guides';
+import './reference.css';
 
-      <div className="reference-grid">
-        <section className="reference-section">
-          <p className="eyebrow">01 / ОСНОВЫ</p>
-          <h2 className="section-heading">Фактическая погрешность</h2>
-          <p>
-            Если известны точное значение x и его приближение x̃, абсолютная
-            погрешность показывает, насколько они отличаются.
-          </p>
-          <div className="formula-block">Δ = |x − x̃|</div>
-          <div className="formula-block">δ = Δ / |x| · 100%</div>
-          <p className="muted">
-            При x = 0 относительная погрешность не определена. Абсолютную
-            погрешность при этом вычислить можно.
-          </p>
-        </section>
+function normalize(value: string) {
+  return value.normalize('NFKC').toLowerCase().replaceAll('ё', 'е')
+    .replace(/[−–]/g, '-').replace(/[·×]/g, '*').replaceAll('÷', '/').replace(/[′’]/g, "'");
+}
 
-        <section className="reference-section">
-          <p className="eyebrow">02 / ОБОЗНАЧЕНИЯ</p>
-          <h2 className="section-heading">Значение и граница ошибки</h2>
-          <p>
-            a и b — приближённые исходные значения; εa и εb — неотрицательные
-            границы их абсолютных погрешностей. Результат z с границей ε лежит
-            в интервале [z − ε; z + ε].
-          </p>
-          <div className="formula-block">r = ε / |z| · 100%</div>
-          <p className="muted">
-            В калькуляторах граница относительной погрешности выражается через
-            приближённый результат z. При z = 0 она не определена. Фактическая
-            погрешность и её гарантированная граница — разные величины.
-          </p>
-        </section>
+const index = toolIds.map(id => {
+  const guide = guides[id];
+  const text = normalize([guide.title, guide.group, guide.aliases, guide.summary, ...guide.symbols.flat(),
+    ...guide.formulas.flat(), ...guide.limits].join(' '));
+  return { id, text, compact: text.replace(/\s+/g, '') };
+});
 
-        <section className="reference-section">
-          <p className="eyebrow">03 / СЛОЖЕНИЕ И ВЫЧИТАНИЕ</p>
-          <h2 className="section-heading">Границы складываются</h2>
-          <div className="formula-block">z = a ± b; ε = εa + εb</div>
-          <p>
-            При вычитании близких чисел результат может оказаться очень малым,
-            а абсолютная граница останется прежней. Поэтому относительная
-            погрешность резко возрастает.
-          </p>
-          <p className="reference-note">
-            Например: 10 − 9,8 = 0,2. При εa = εb = 0,1 граница ε = 0,2,
-            а r = 100%. Возможный результат лежит в интервале [0; 0,4].
-          </p>
-        </section>
+function findTopics(query: string) {
+  const term = normalize(query.trim());
+  if (!term) return toolIds;
+  const words = term.split(/\s+/);
+  const formula = term.replace(/\s+/g, '');
+  return index.filter(item => item.compact.includes(formula) || words.every(word => item.text.includes(word))).map(item => item.id);
+}
 
-        <section className="reference-section">
-          <p className="eyebrow">04 / УМНОЖЕНИЕ И ПЛОЩАДЬ</p>
-          <h2 className="section-heading">Учитываем обе погрешности</h2>
-          <div className="formula-block">z = a · b</div>
-          <div className="formula-block">ε = |a| · εb + |b| · εa + εa · εb</div>
-          <p>
-            Площадь прямоугольника S = a · b рассчитывается по той же формуле.
-            Для положительных сторон, когда a ≥ εa и b ≥ εb, точные границы
-            площади равны:
-          </p>
-          <div className="formula-block">Smin = (a − εa) · (b − εb)</div>
-          <div className="formula-block">Smax = (a + εa) · (b + εb)</div>
-          <p className="muted">
-            Допуск ±t% выполнен, если весь интервал [Smin; Smax] находится
-            внутри [S · (1 − t/100); S · (1 + t/100)].
-          </p>
-        </section>
+function ExpressionHelp() {
+  return <details className="formula-guide-help">
+    <summary>Как вводить выражения</summary>
+    <p>Используйте <code>x</code>, а для частной производной также <code>y</code> и <code>z</code>. Например, можно ввести <code>2*x</code>, <code>x^2</code>, <code>cos(x)-x</code> или <code>sqrt(x+1)</code>. Показатель степени можно записать через <code>^</code> или <code>**</code>. Для отрицательного основания нужны скобки. Выражение <code>(-2)^2</code> равно 4, а <code>-2^2</code> равно −4.</p>
+    <p>Константы <code>pi</code> (π) и <code>e</code> доступны во всех выражениях. Десятичные числа можно вводить с точкой или запятой. Экспоненциальная запись <code>1e-6</code> означает 0,000001.</p>
+    <p>Поддерживаются <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>asin</code>, <code>acos</code>, <code>atan</code>, <code>sqrt</code>, <code>cbrt</code>, <code>abs</code>, <code>exp</code>, <code>ln</code>, <code>log</code> и <code>log10</code>. Аргументы заключайте в скобки. Углы измеряются в радианах. <code>ln(x)</code> — натуральный логарифм, <code>log(x)</code> и <code>log10(x)</code> — десятичные.</p>
+    <p>Длина выражения ограничена 512 символами. У логарифма аргумент должен быть положительным, у квадратного корня — неотрицательным.</p>
+  </details>;
+}
 
-        <section className="reference-section">
-          <p className="eyebrow">05 / ДЕЛЕНИЕ</p>
-          <h2 className="section-heading">Знаменатель не содержит ноль</h2>
-          <div className="formula-block">z = a / b; |b| &gt; εb</div>
-          <div className="formula-block">ε = (εa + |z| · εb) / (|b| − εb)</div>
-          <p>
-            Если |b| ≤ εb, допустимый интервал знаменателя содержит ноль.
-            В этом случае конечную границу погрешности частного получить
-            нельзя, и калькулятор попросит изменить исходные значения.
-          </p>
-        </section>
+function ConvergenceHelp({ mode }: { mode: ToolId }) {
+  return <details className="formula-guide-help">
+    <summary>Точность, остановка и подбор отрезка</summary>
+    <p>Поле ε задаёт положительную точность по x. Поле предела итераций принимает целое число от 1 до 5000. Точное равенство f(x) = 0 завершает поиск сразу. При исчерпании лимита приложение сообщит, что заданная точность не достигнута.</p>
+    <p>В остальных случаях сначала проверяется {mode === 'bisection' ? 'полудлина текущего отрезка' : 'модуль изменения текущего приближения'} ≤ ε. Затем оценивается невязка ρ = |f(x)| относительно стартовой величины B = {mode === 'newton' ? '|f(x₀)|' : 'min(|f(a₀)|, |f(b₀)|)'}. Обычная проверка имеет вид ρ / B ≤ min(1, ε).</p>
+    <p>Если численное округление мешает достичь этого отношения, проверяются x − ε и x + ε. На границах должен быть ноль или смена знака, невязка в x должна уменьшиться относительно B и быть меньше наибольшего модуля функции на этих границах. Поэтому значения ε и ρ в готовом ответе могут различаться на несколько порядков.</p>
+    <p>При подборе отрезка приложение проходит сетку с шагом h &gt; 0 и выделяет соседние значения с разными знаками либо точный ноль в узле. Разрешено до 4000 интервалов. Крупный шаг может пропустить два корня внутри одной ячейки или касание оси без смены знака.</p>
+  </details>;
+}
 
-        <section className="reference-section">
-          <p className="eyebrow">06 / ОКРУГЛЕНИЕ</p>
-          <h2 className="section-heading">Сколько знаков оставить</h2>
-          <p>
-            При сохранении n знаков после запятой шаг представления составляет
-            h = 10⁻ⁿ. Фактическая ошибка равна модулю разности исходного и
-            полученного значений.
-          </p>
-          <div className="formula-block">Округление: Δ ≤ 0,5 · 10⁻ⁿ</div>
-          <div className="formula-block">Усечение к нулю: Δ &lt; 10⁻ⁿ</div>
-          <p className="muted">
-            Например, 17,3862 до двух знаков: округление даёт 17,39
-            с ошибкой 0,0038, усечение — 17,38 с ошибкой 0,0062.
-          </p>
-        </section>
-        <section className="reference-section">
-          <h2 className="section-heading">Численное дифференцирование</h2>
-          <div className="formula-block">f′(x) ≈ [f(x + h) − f(x − h)] / (2h)</div>
-          <p>Для частной производной меняется только выбранная координата. Например, для f(x, y) = x²y в точке (2, 3) получим ∂f/∂x ≈ 12 и ∂f/∂y ≈ 4.</p>
-          <p className="muted">Шаг h должен быть положительным. Слишком маленький шаг усиливает ошибки округления. Углы в тригонометрических функциях задаются в радианах.</p>
-        </section>
-        <section className="reference-section">
-          <h2 className="section-heading">Половинное деление</h2>
-          <div className="formula-block">c = (a + b) / 2</div>
-          <p>Если непрерывная функция имеет разные знаки на концах отрезка, внутри есть корень. На каждом шаге оставляют половину, на концах которой знаки различаются. Ошибка середины ограничена полудлиной отрезка.</p>
-        </section>
-        <section className="reference-section">
-          <h2 className="section-heading">Метод хорд</h2>
-          <div className="formula-block">x = a − f(a) · (b − a) / (f(b) − f(a))</div>
-          <p>Прямая через точки (a, f(a)) и (b, f(b)) пересекает ось x в следующем приближении. Для непрерывной функции сохраняют ту часть отрезка, где значения на концах имеют разные знаки.</p>
-        </section>
-        <section className="reference-section">
-          <h2 className="section-heading">Метод Ньютона</h2>
-          <div className="formula-block">xₙ₊₁ = xₙ − f(xₙ) / f′(xₙ)</div>
-          <p>Следующее приближение задаёт пересечение касательной с осью x. Сходимость зависит от начальной точки. Когда производная обращается в ноль до достижения корня, выбирают другую начальную точку.</p>
-        </section>
+function GuideDetail({ id }: { id: ToolId }) {
+  const guide = guides[id];
+  return <article className="formula-guide-article" aria-label={guide.title}>
+    <section className="formula-guide-section">
+      <h2>Формулы и смысл</h2>
+      <dl className="formula-definitions">{guide.formulas.map(([name, expression, explanation]) =>
+        <div key={name}><dt>{name}</dt><dd><div className="guide-expression">{expression}</div><p>{explanation}</p></dd></div>)}</dl>
+    </section>
+    <section className="formula-guide-section">
+      <h2>Обозначения и единицы</h2>
+      <dl className="guide-symbols">{guide.symbols.map(([symbol, meaning]) =>
+        <div key={symbol}><dt>{symbol}</dt><dd>{meaning}</dd></div>)}</dl>
+    </section>
+    <section className="formula-guide-section">
+      <h2>Как выполнить расчёт</h2>
+      <p>{guide.procedure}</p>
+      <div className="guide-example">
+        <h3>Числовой пример</h3><p className="guide-given">{guide.given}</p>
+        <ol>{guide.example.map(([action, substitution]) => <li key={action}><p>{action}</p><div className="guide-substitution">{substitution}</div></li>)}</ol>
+        <div className="guide-check"><Check size={18} aria-hidden="true"/><div><h4>Проверка</h4><p>{guide.check}</p></div></div>
       </div>
-    </>
-  );
+    </section>
+    <section className="formula-guide-section">
+      <h2>Как читать результат</h2><p>{guide.interpretation}</p>
+      <h3>Условия применения</h3>
+      <ul className="guide-limits">{guide.limits.map(item => <li key={item}>{item}</li>)}</ul>
+      {guide.group === 'Решение уравнений' && <ConvergenceHelp mode={id} />}
+      {guide.group !== 'Измерения и погрешности' && <ExpressionHelp />}
+    </section>
+  </article>;
+}
+
+export default function ReferencePage() {
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const query = params.get('q') ?? '';
+  const heading = useRef<HTMLHeadingElement>(null);
+  const key = params.get('tool');
+  const id = isToolId(key) ? key : null;
+  const previous = useRef(id);
+  useEffect(() => {
+    if (previous.current === id) return;
+    previous.current = id;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: 'start' });
+  }, [id]);
+  const searching = Boolean(query.trim());
+  const current = searching ? null : id;
+  const guide = current ? guides[current] : null;
+  const matches = findTopics(query);
+  function setQuery(value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set('q', value);
+    else next.delete('q');
+    setParams(next, { replace: true, preventScrollReset: true });
+  }
+  return <div className="formula-guide">
+    {current && <Link to="/reference" className="guide-back"><ArrowLeft size={15} aria-hidden="true"/> Все темы</Link>}
+    <header className="page-heading formula-guide-heading">
+      <div><h1 ref={heading} tabIndex={-1}>{guide?.title ?? 'Справочник формул'}</h1>
+        <p className="page-description">{guide?.summary ?? 'Выберите инструмент или найдите формулу. В каждой теме есть обозначения, расчёт на числах и проверка ответа.'}</p>
+      </div>
+      {current && <Link className="button button-primary" to={'/' + current}>Открыть калькулятор <ArrowUpRight size={17} aria-hidden="true"/></Link>}
+    </header>
+    <div className="guide-controls">
+      <label className="guide-search"><Search size={17} aria-hidden="true"/>
+        <input type="search" aria-label="Поиск по названию или формуле" autoComplete="off" placeholder="Поиск по названию или формуле" maxLength={150} value={query} onChange={event => setQuery(event.target.value)} />
+        {query && <button type="button" aria-label="Очистить поиск" onClick={() => setQuery('')}><X size={15} aria-hidden="true"/></button>}
+      </label>
+      {current && <label className="guide-switch"><span>Перейти к теме</span>
+        <select value={current} onChange={event => navigate('/reference?tool=' + event.target.value)}>{guideGroups.map(group =>
+          <optgroup key={group} label={group}>{toolIds.filter(tool => guides[tool].group === group).map(tool =>
+            <option key={tool} value={tool}>{guides[tool].title}</option>)}</optgroup>)}</select>
+      </label>}
+    </div>
+    {current ? <GuideDetail key={current} id={current}/> : <>
+      {searching && <p className="guide-found" role="status">{matches.length ? 'Найдено тем — ' + matches.length : 'Совпадений нет. Попробуйте другое название, обозначение или часть формулы.'}</p>}
+      <nav className="guide-index" aria-label="Темы справочника">{guideGroups.map(group => {
+        const ids = matches.filter(tool => guides[tool].group === group);
+        return ids.length > 0 && <section key={group}><h2>{group}</h2><div className="guide-topic-grid">{ids.map(tool =>
+          <Link key={tool} to={'/reference?tool=' + tool} className="guide-topic">
+            <span className="guide-topic-title">{guides[tool].title}<ChevronRight size={16} aria-hidden="true"/></span>
+            <span className="guide-topic-expression">{guides[tool].formulas[tool === 'newton' ? 1 : 0][1]}</span>
+          </Link>)}</div></section>;
+      })}</nav>
+    </>}
+  </div>;
 }
