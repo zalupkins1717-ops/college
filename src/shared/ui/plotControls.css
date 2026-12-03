@@ -1,0 +1,24 @@
+.mera-plot-tools {
+  position: absolute; top: 6px; right: 9px; display: flex; padding: 2px; gap: 1px;
+  border: 1px solid #d5d8de; border-radius: 6px; background: rgba(255,255,255,.96);
+}
+.mera-plot-tools button {
+  display: grid; place-items: center; padding: 0; width: 32px; height: 30px;
+  border: 0; border-radius: 3px; color: #404754; background: transparent; cursor: pointer;
+}
+.mera-plot-tools button:hover { background: #f0f1f3; color: #1d4ed8; }
+.mera-plot-tools button:focus-visible { outline: 2px solid #1d4ed8; outline-offset: -2px; }
+.mera-plot-tools button svg { width: 16px; height: 16px; }
+@media (pointer:coarse) { .mera-plot-tools button { width: 35px; height: 34px; } }
+
+
+.mera-graph-points { position: absolute; z-index: 3; left: 8px; top: 6px; color: #293140; line-height: 1.35; }
+.mera-graph-points summary { display: list-item; width: max-content; cursor: pointer; list-style: disclosure-closed inside; padding: 6px 8px; border: 1px solid #d5d8de; background: #fff; border-radius: 5px; font-size: 12px; }
+.mera-graph-points[open] summary { list-style-type: disclosure-open; }
+.mera-graph-points summary:focus-visible { outline: 2px solid #1d4ed8; }
+.mera-graph-points > div { max-width: min(390px, calc(100vw - 80px)); margin-top: 3px; padding: 6px 9px; border: 1px solid #ccd1d9; border-radius: 5px; background: #fff; box-shadow: 0 3px 14px #25334418; overflow: auto; }
+.mera-graph-points table { width: 100%; border-collapse: collapse; }
+.mera-graph-points caption { text-align: left; padding: 3px; font-size: 12px; font-weight: 650; color: #283140; }
+.mera-graph-points th, .mera-graph-points td { text-align: left; padding: 3px 4px; font-size: 11px; color: #364152; font-variant-numeric: tabular-nums; }
+.mera-graph-points tr + tr > * { border-top: 1px solid #e8e9ed; }
+.mera-graph-points tbody th { font-weight: 450; }
