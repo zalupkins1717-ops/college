@@ -1,65 +1,34 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { calculationService } from '../../modules/calculators/model/calculationService';
-import { getDefaults } from '../../modules/calculators/model/catalog';
-import { evaluate } from '../../modules/calculators/model/evaluate';
-import { previewNumerical, runNumerical } from '../../modules/numerical/service';
-import { historyRepository } from './repository';
+import { describe, expect, it } from 'vitest';
+import { calculateForHistory } from './recordCalculation';
+import { getDefaults } from '../../modules/calculators/model/definitions';
 
-vi.mock('./repository', () => ({ historyRepository: { add: vi.fn() } }));
-
-const add = vi.mocked(historyRepository.add);
-const area = { ...getDefaults('area'), a: '3,25', b: '4' };
-const partial = { expression: 'x*y^2', axis: 'y', x: '2', y: '4', z: '0', h: '0,01' };
-
-describe('сохранение расчётов через декоратор', () => {
-  beforeEach(() => { add.mockReset().mockResolvedValue(undefined); });
-
-  it('сохраняет исходный ввод, точность и результаты обычного калькулятора', async () => {
-    const { entry, result } = await calculationService.run('area', area, 4);
-    expect(result).toEqual(evaluate('area', area, 4));
-    expect(entry.inputs).toEqual({ ...area, displayPrecision: '4' });
+describe('единый результат для экрана и истории сервера', () => {
+  it('сохраняет исходный ввод с запятой и выбранную точность', () => {
+    const inputs = { ...getDefaults('area'), a: '3,25', b: '4', displayPrecision: '4' };
+    const { entry } = calculateForHistory('area', inputs);
+    expect(entry.inputs).toEqual(inputs);
     expect(entry.summary).toContain('13,0000');
     expect(entry.unit).toBe('см²');
-    expect(entry.details).toContain(result.interval!.label + ': ' + result.interval!.value);
-    expect(add).toHaveBeenCalledExactlyOnceWith(entry);
   });
 
-  it('предпросмотр не пишет в историю, а запуск сохраняет частную производную без округления', async () => {
-    const preview = previewNumerical('partial', partial);
-    expect(add).not.toHaveBeenCalled();
-    const result = await runNumerical('partial', partial);
-    expect(result).toEqual(preview);
-    expect(result.value).toBeCloseTo(16);
-    expect(add).toHaveBeenCalledExactlyOnceWith({
-      calculatorId: 'partial', title: 'Частная производная', inputs: partial,
-      summary: result.summary, details: result.details, unit: '', numericalResult: { value: result.value },
-    });
+  it('сохраняет неокруглённое значение частной производной и ветви графика', () => {
+    const partial = { expression: 'x*y^2', axis: 'y', x: '2', y: '4', z: '0', h: '0,01' };
+    expect(calculateForHistory('partial', partial).entry.numericalResult?.value).toBeCloseTo(16);
+    const plot = calculateForHistory('plot', { expression: '1/x', min: '-1', max: '1' });
+    expect(plot.entry.numericalResult?.segments?.length).toBeGreaterThan(1);
   });
 
-  it('сохраняет все сегменты графика вместе с формулой и границами', async () => {
-    const inputs = { expression: '1/x', min: '-1', max: '1' };
-    const result = await runNumerical('plot', inputs);
-    expect(result.segments?.length).toBeGreaterThan(1);
-    expect(add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      calculatorId: 'plot', inputs, numericalResult: { segments: result.segments },
-    }));
+  it.each(['bisection', 'chord', 'newton'])('сохраняет корень, выдаваемый методом %s', calculatorId => {
+    const inputs = { expression: 'x^3 - 2*x - 5', a: '1', b: '3', x0: '2', derivative: '', epsilon: '0.000001', maxIterations: '100' };
+    const { result, entry } = calculateForHistory(calculatorId, inputs);
+    expect(entry.inputs).toEqual(inputs);
+    expect(entry.numericalResult?.value).toBeCloseTo(2.09455148, 5);
+    expect(result).toHaveProperty('root', entry.numericalResult?.value);
   });
 
-  it('при ошибке вычислений ни один сервис не пытается вставить запись', async () => {
-    await expect(calculationService.run('area', { ...area, a: '' }, 4)).rejects.toThrow();
-    await expect(runNumerical('derivative', { expression: 'x+', x: '2' })).rejects.toThrow();
-    expect(add).not.toHaveBeenCalled();
-  });
-
-  it('сбой записи не отменяет готовый результат и возвращает предупреждение', async () => {
-    add.mockRejectedValue(new Error('Storage unavailable'));
-    const old = await calculationService.run('area', area, 4);
-    expect(old.result).toEqual(evaluate('area', area, 4));
-    expect(old.warning).toContain('Сохранить');
-    const inputs = { expression: 'x^2', x: '3' };
-    const numerical = await runNumerical('derivative', inputs);
-    expect(numerical.value).toBeCloseTo(6);
-    expect(numerical.warning).toBe(old.warning);
-    expect(add).toHaveBeenCalledTimes(2);
+  it('отклоняет неизвестные методы и неверные данные', () => {
+    expect(() => calculateForHistory('другое', {})).toThrow();
+    expect(() => calculateForHistory('derivative', { expression: 'x+', x: '2' })).toThrow();
+    expect(() => calculateForHistory('area', { ...getDefaults('area'), a: '' })).toThrow();
   });
 });

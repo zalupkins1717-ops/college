@@ -1,24 +1,31 @@
 import type { NewHistoryEntry } from './database';
-import { historyRepository } from './repository';
+import { getCalculator, isCalculatorId } from '../../modules/calculators/model/definitions';
+import { evaluate } from '../../modules/calculators/model/evaluate';
+import { isNumericalMode, numericalTitles, previewNumerical } from '../../modules/numerical/preview';
+import { equationTitles, isEquationMode, solveEquation } from '../../modules/equations/solve';
 
-export interface Recorded<T> {
-  result: T;
-  entry: NewHistoryEntry;
-  warning?: string;
-}
+type Inputs = Record<string, string>;
 
-/** A completed calculation is recorded once, after the method returns successfully. */
-export function recordCalculation<This, Args extends unknown[], T>(
-  method: (this: This, ...args: Args) => Promise<Recorded<T>>,
-  _context: ClassMethodDecoratorContext<This, (this: This, ...args: Args) => Promise<Recorded<T>>>,
-) {
-  return async function (this: This, ...args: Args): Promise<Recorded<T>> {
-    const completed = await method.apply(this, args);
-    try {
-      await historyRepository.add(completed.entry);
-      return completed;
-    } catch {
-      return { ...completed, warning: 'Расчёт выполнен. Сохранить его в базу не удалось.' };
-    }
-  };
+/** The server creates the displayed answer and the database record from the same calculation. */
+export function calculateForHistory(calculatorId: string, inputs: Inputs) {
+  const base = { calculatorId, inputs, unit: '' };
+  if (isEquationMode(calculatorId)) {
+    const result = solveEquation(calculatorId, inputs);
+    const entry: NewHistoryEntry = { ...base, title: equationTitles[calculatorId], summary: result.summary,
+      details: result.details, numericalResult: { value: result.root } };
+    return { result, entry };
+  }
+  if (isNumericalMode(calculatorId)) {
+    const result = previewNumerical(calculatorId, inputs);
+    const entry: NewHistoryEntry = { ...base, title: numericalTitles[calculatorId], summary: result.summary,
+      details: result.details, numericalResult: result.segments ? { segments: result.segments } : { value: result.value } };
+    return { result, entry };
+  }
+  if (!isCalculatorId(calculatorId)) throw new Error('Неизвестный метод вычисления.');
+  const result = evaluate(calculatorId, inputs, Number(inputs.displayPrecision ?? 2));
+  const details = result.metrics.map(metric => [metric.label + ':', metric.value, metric.unit].filter(Boolean).join(' '));
+  if (result.interval) details.push(result.interval.label + ': ' + result.interval.value);
+  const entry: NewHistoryEntry = { ...base, title: getCalculator(calculatorId).title,
+    summary: [result.label + ':', result.value, result.unit].filter(Boolean).join(' '), details, unit: result.unit };
+  return { result, entry };
 }
