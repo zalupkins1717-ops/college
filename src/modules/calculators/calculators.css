@@ -1,0 +1,34 @@
+.stable-calculator .main-result { flex-wrap: nowrap; align-items: baseline; }
+.stable-calculator .main-result > span:first-child,
+.stable-calculator .metric > div,
+.stable-calculator .interval-result > strong,
+.stable-calculator .result-expression {
+  white-space: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+}
+.stable-calculator .main-result > span:first-child { min-width: 0; line-height: 1.24; }
+.stable-calculator .result-unit { flex: 0 0 auto; }
+.stable-calculator .metric > div { display: block; line-height: 1.4; }
+.stable-calculator .metric > div > span { margin-left: .2em; }
+.stable-calculator .result-status { block-size: 6rem; overflow: auto; scrollbar-width: thin; }
+.stable-calculator .result-status svg { flex: 0 0 auto; }
+.stable-calculator .result-actions { margin-top: 8px; }
+.stable-calculator .result-actions .button-primary { min-width: 0; }
+.stable-calculator .comparison-panel :is(th,td) { white-space: nowrap; }
+.calc-feedback {
+  display: grid; grid-template-columns: minmax(0,1fr) 32px; align-items: center; gap: 6px;
+  margin-top: 10px; height: 3rem; color: #475569; font-size: .82rem; line-height: 1.4;
+}
+.calc-feedback > span { max-height: 100%; overflow: auto; overflow-wrap: anywhere; scrollbar-width: thin; }
+.calc-feedback.has-error { color: #a33421; }
+.calc-skeleton {
+  display: block; width: 30px; height: 13px; border-radius: 2px;
+  background: linear-gradient(90deg, #cddbf1, #edf4ff 46%, #cddbf1) 0 0 / 220% 100%;
+  mask-image: linear-gradient(to bottom, #000 0 5px, transparent 5px 8px, #000 8px 13px);
+  animation: calc-skeleton-loading 1.1s ease-in-out infinite;
+}
+@keyframes calc-skeleton-loading { to { background-position: -180% 0; } }
+@media (max-width: 520px) {
+  .stable-calculator .result-status { block-size: 7.7rem; }
+  .stable-calculator .calc-feedback { height: 3.8rem; }
+}
+@media (prefers-reduced-motion: reduce) { .calc-skeleton { animation: none; } }
