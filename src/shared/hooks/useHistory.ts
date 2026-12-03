@@ -12,11 +12,21 @@ export function useHistory() {
 
   useEffect(() => {
     let latest = 0;
-    const refresh = async () => {
+    let loaded = false;
+    const refresh = async (entry?: HistoryEntry) => {
+      if (entry && loaded) {
+        ++latest;
+        setEntries(previous => [entry, ...previous.filter(item => item.id !== entry.id)]
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50));
+        setReadError(null);
+        setLoading(false);
+        return;
+      }
+      loaded = false;
       const request = ++latest;
       try {
         const result = await historyRepository.list();
-        if (request === latest) { setEntries(result); setReadError(null); }
+        if (request === latest) { loaded = true; setEntries(result); setReadError(null); }
       } catch {
         if (request === latest) setReadError('Не удалось загрузить историю расчётов. Проверьте соединение с сервером и повторите попытку.');
       } finally {
