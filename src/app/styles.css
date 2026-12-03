@@ -195,7 +195,7 @@ tbody tr:last-child > * { border-bottom: 0; }
 .history-summary { margin-top: 18px; font-size: 23px; letter-spacing: -.6px; color: #172033; }
 .history-item > .muted { margin-top: 12px; }
 .history-item-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 18px; }
-.history-list + .muted { margin-top: 23px; }
+.history-pagination { display: flex; justify-content: center; margin: 24px 0; }
 .empty-state { min-height: 350px; display: flex; align-items: center; flex-direction: column; justify-content: center; border: 1px solid #d8dee8; border-radius: 4px; text-align: center; padding: 35px; }
 .empty-state > svg { color: #475569; width: 36px; height: 36px; margin-bottom: 21px; }
 .empty-state h2 { font-size: 22px; }

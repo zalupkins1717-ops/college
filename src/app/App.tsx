@@ -42,12 +42,12 @@ function AppShell() {
         <p className="nav-group-label">Калькуляторы</p>
         {calculators.map((calculator) => <NavLink key={calculator.id} to={`/${calculator.id}`} className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><calculator.icon size={18} strokeWidth={1.8} /><span>{calculator.shortTitle}</span></NavLink>)}
         <p className="nav-group-label library-label">Численные методы</p>
-        {([{ id: 'derivative', icon: Spline }, { id: 'partial', icon: Axis3D }, { id: 'plot', icon: ChartNoAxesCombined, BetweenHorizontalStart, GitCommitHorizontal, Tangent }] as const).map(({ id, icon: Icon }) => <NavLink key={id} to={`/${id}`} className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{numericalTitles[id]}</span></NavLink>)}
+        {([{ id: 'derivative', icon: Spline }, { id: 'partial', icon: Axis3D }, { id: 'plot', icon: ChartNoAxesCombined }] as const).map(({ id, icon: Icon }) => <NavLink key={id} to={`/${id}`} className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{numericalTitles[id]}</span></NavLink>)}
         <p className="nav-group-label library-label">Уравнения f(x) = 0</p>
         {equationLinks.map(({ id, icon: Icon }) => <NavLink key={id} to={`/${id}`} className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{equationTitles[id]}</span></NavLink>)}
         <p className="nav-group-label library-label">Материалы</p>
         <NavLink to="/reference" className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><BookOpen size={18} strokeWidth={1.8} /><span>Справочник формул</span></NavLink>
-        <NavLink to="/history" className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><History size={18} strokeWidth={1.8} /><span>История расчётов</span>{history.entries.length > 0 && <span className="nav-count">{history.entries.length}</span>}</NavLink>
+        <NavLink to="/history" className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><History size={18} strokeWidth={1.8} /><span>История расчётов</span>{history.entries.length > 0 && <span className="nav-count">{history.entries.length}{history.hasMore ? '+' : ''}</span>}</NavLink>
       </nav>
     </aside>
 
@@ -55,7 +55,7 @@ function AppShell() {
       <main id="main-content" className="main-content" tabIndex={-1}><Routes>
         <Route path="/" element={<Navigate to="/area" replace />} />
         <Route path="/reference" element={<ReferencePage />} />
-        <Route path="/history" element={<HistoryPage loading={history.loading} entries={history.entries} onRemove={history.remove} onClear={history.clear} onRestore={restore} error={history.error} />} />
+        <Route path="/history" element={<HistoryPage status={history.status} entries={history.entries} hasMore={history.hasMore} onLoadMore={history.loadMore} onRefresh={history.refresh} readError={history.readError} onRemove={history.remove} onClear={history.clear} onRestore={restore} error={history.error} />} />
         {(['derivative', 'partial', 'plot'] as const).map(mode => <Route key={mode} path={'/' + mode} element={<NumericalPage key={mode} mode={mode} />} />)}
         {equationLinks.map(({ id }) => <Route key={id} path={'/' + id} element={
           <Suspense fallback={<p role="status">Загрузка метода…</p>}><EquationPage mode={id} /></Suspense>
