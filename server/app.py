@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import signal
 from urllib.parse import parse_qs, unquote, urlsplit
 import uuid
 
@@ -92,10 +93,10 @@ def parse_public_origin(value):
     return f"{origin.scheme}://{hostname}"
 
 
-def route(method, path, *, anonymous=False):
-    """Describe an HTTP API endpoint and whether it can open an anonymous session."""
+def route(method, path, *, anonymous=False, release_connection=False):
+    """Describe the endpoint, its session requirement and its connection lifetime."""
     def decorate(handler):
-        handler.route = ((method, path), anonymous)
+        handler.route = ((method, path), anonymous, release_connection)
         return handler
     return decorate
 
@@ -176,10 +177,10 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             raise ApiError(400, "Некорректный JSON.") from None
 
-    @route("POST", "/api/calculate")
-    def calculate(self, db, owner):
+    @route("POST", "/api/calculate", release_connection=True)
+    def calculate(self, database, owner):
         command = self.json_body(64 * 1024)
-        output = self.server.calculations.calculate(db, owner, command)
+        output = self.server.calculations.calculate(database, owner, command)
         self.respond(201, encoded(output).encode())
 
     @route("POST", "/api/history")
@@ -197,9 +198,16 @@ class Handler(BaseHTTPRequestHandler):
         summary = parse_qs(urlsplit(self.path).query).get("view") == ["summary"]
         columns = "id,created_at,calculator,inputs,title,summary,details,unit"
         # Curves can contain thousands of points; list views need only scalar values.
-        numeric = "CASE WHEN calculator='plot' THEN NULL ELSE numerical_result END" if summary else "numerical_result"
+        numeric = "numerical_result"
+        params = (owner,)
+        if summary:
+            # New plots have only segments. Older clients could submit a scalar alongside them.
+            numeric = """CASE WHEN calculator='plot' AND (
+                EXISTS (SELECT 1 FROM calculation_receipts r WHERE r.calculation_id=calculations.id)
+                OR numerical_result NOT LIKE ?) THEN NULL ELSE numerical_result END"""
+            params = ('%"value"%', owner)
         rows = db.execute(f"SELECT {columns}, {numeric} AS numerical_result FROM calculations "
-                          "WHERE owner=? ORDER BY sequence DESC", (owner,))
+                          "WHERE owner=? ORDER BY sequence DESC", params)
         entries = [stored(row) for row in rows]
         if summary:
             entries = [compact_entry(entry) for entry in entries]
@@ -240,7 +248,7 @@ class Handler(BaseHTTPRequestHandler):
         if endpoint is None:
             self.fail(405 if path in self.server.api_paths else 404)
             return
-        handler, anonymous = endpoint
+        handler, anonymous, release_connection = endpoint
         with self.server.database.session() as db:
             token = self.token()
             owner = session_owner(token) if token else None
@@ -249,7 +257,10 @@ class Handler(BaseHTTPRequestHandler):
             if not anonymous and owner is None:
                 self.fail(401)
                 return
-            handler(self, db, owner)
+            if not release_connection:
+                handler(self, db, owner)
+                return
+        handler(self, self.server.database, owner)
 
     def static(self, path):
         # Resolve links as well as ".."; only public build artifacts may be served.
@@ -339,7 +350,7 @@ def make_server(db_path, dist, port, host="127.0.0.1", public_origin=None, front
         database.close()
         raise
     server.database, server.dist = database, dist
-    server.routes = {handler.route[0]: (handler, handler.route[1])
+    server.routes = {handler.route[0]: (handler, *handler.route[1:])
                      for handler in vars(Handler).values() if hasattr(handler, "route")}
     server.api_paths = {path for method, path in server.routes}
     server.calculations = CalculationService(CalculationEngine())
@@ -370,6 +381,11 @@ if __name__ == "__main__":
                      args.frontend_origin, os.environ.get("DATABASE_URL")) as httpd:
         origin = httpd.public_origin or f"http://{args.host}:{httpd.server_address[1]}"
         print(f"Мера: {origin}/", flush=True)
+        def terminate(signum, frame):
+            # Leave the server context so SIGTERM also closes the worker and the DB pool.
+            raise SystemExit(0)
+
+        signal.signal(signal.SIGTERM, terminate)
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

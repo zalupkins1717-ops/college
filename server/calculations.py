@@ -168,7 +168,7 @@ def calculation(*method_ids):
 
     def decorate(function):
         @wraps(function)
-        def checked(self, db, owner, command):
+        def checked(self, database, owner, command):
             if not isinstance(command, dict) or set(command) != {"calculatorId", "inputs", "requestId"}:
                 raise ApiError(400, "Нужны метод, параметры и идентификатор запроса.")
             name = command["calculatorId"]
@@ -180,7 +180,7 @@ def calculation(*method_ids):
                 request_id = str(uuid.UUID(command["requestId"]))
             except (TypeError, ValueError, AttributeError):
                 raise ApiError(400, "Некорректный идентификатор запроса.") from None
-            return function(self, db, owner, name, command["inputs"], request_id)
+            return function(self, database, owner, name, command["inputs"], request_id)
         return checked
     return decorate
 
@@ -188,16 +188,18 @@ def calculation(*method_ids):
 def save_calculation(function):
     """Record a successful calculation once, even when two identical requests race."""
     @wraps(function)
-    def recorded(self, db, owner, method, inputs, request_id):
+    def recorded(self, database, owner, method, inputs, request_id):
         entry_id = str(uuid.uuid5(uuid.NAMESPACE_URL, owner + "/" + request_id))
         fingerprint = sha256(json.dumps([method, inputs], sort_keys=True).encode()).hexdigest()
-        existing = replay(db, owner, entry_id, fingerprint)
+        with database.session() as db:
+            existing = replay(db, owner, entry_id, fingerprint)
         if existing is not None:
             return existing
+        # The worker may be busy; no database connection or transaction is held here.
         output = function(self, method, inputs)
         entry, result = output["entry"], output["result"]
         payload = pack_result(result, entry)
-        with db.write(owner):
+        with database.session() as db, db.write(owner):
             # A competing request may have finished while the engine was working.
             existing = replay(db, owner, entry_id, fingerprint)
             if existing is not None:

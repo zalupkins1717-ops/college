@@ -217,6 +217,16 @@ class HistoryAPI(unittest.TestCase):
         self.assertEqual({k: rows[0][k] for k in graph}, graph)
         self.assertIn("createdAt", rows[0])
 
+    def test_legacy_curve_with_scalar_keeps_only_value_in_summary(self):
+        cookie = self.session()
+        graph = self.entry("plot")
+        graph["numericalResult"] = {"segments": [[{"x": 1, "y": 2}]], "value": 2}
+        self.assertEqual(self.call("POST", "/api/history", cookie, graph)[0], 201)
+        status, data, _ = self.call("GET", "/api/history?view=summary", cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data)[0]["numericalResult"], {"value": 2})
+        self.assertEqual(self.rows(cookie)[0]["numericalResult"], graph["numericalResult"])
+
     def test_isolation_delete_and_clear(self):
         a, b = self.session(), self.session()
         self.assertNotEqual(a, b)
