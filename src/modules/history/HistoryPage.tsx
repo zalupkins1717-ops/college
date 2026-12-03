@@ -13,6 +13,7 @@ interface HistoryPageProps {
 }
 
 const inputLabels: Record<string, string> = {
+  derivative: 'Производная', x0: 'Начальное приближение', epsilon: 'Точность ε', maxIterations: 'Предел итераций',
   expression: 'Функция', axis: 'Переменная', h: 'Шаг', min: 'Начало интервала', max: 'Конец интервала',
   unit: 'Единица', tolerance: 'Допуск, %', ea: 'Погрешность a', eb: 'Погрешность b', exact: 'Точное значение',
   approx: 'Приближение', operation: 'Операция', digits: 'Знаки округления', displayPrecision: 'Точность отображения',
@@ -107,7 +108,7 @@ export default function HistoryPage({ loading, entries, onRemove, onClear, onRes
                 {entry.details.length > 0 && (
                   <p className="muted">{entry.details.join(' · ')}</p>
                 )}
-                <details className="history-inputs"><summary>Исходные данные</summary><dl>{Object.entries(entry.inputs).map(([key, val]) => <div key={key}><dt>{inputLabels[key] ?? key}</dt><dd>{val || (key === 'h' ? 'Автоматически' : '—')}</dd></div>)}</dl></details>
+                <details className="history-inputs"><summary>Исходные данные</summary><dl>{Object.entries(entry.inputs).map(([key, val]) => <div key={key}><dt>{inputLabels[key] ?? key}</dt><dd>{val || ((key === 'h' || key === 'derivative') ? 'Автоматически' : '—')}</dd></div>)}</dl></details>
                 <div className="history-item-actions">
                   <button className="button button-secondary" type="button" onClick={() => onRestore(entry)}>
                     <RotateCcw size={15} aria-hidden="true" /> Восстановить
