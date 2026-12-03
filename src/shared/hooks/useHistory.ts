@@ -1,41 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { HistoryEntry, NewHistoryEntry } from '../history/database';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { NewHistoryEntry } from '../history/database';
+import { HistoryPages, type HistoryView } from '../history/pages';
 import { historyRepository } from '../history/repository';
 
 export type { HistoryEntry, NewHistoryEntry } from '../history/database';
 
 export function useHistory() {
-  const [entries, setEntries] = useState<HistoryEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [readError, setReadError] = useState<string | null>(null);
+  const [view, setView] = useState<HistoryView>({ entries: [], status: 'initial', hasMore: false, error: null });
   const [writeError, setWriteError] = useState<string | null>(null);
+  const pager = useRef<HistoryPages | null>(null);
 
   useEffect(() => {
-    let latest = 0;
-    let loaded = false;
-    const refresh = async (entry?: HistoryEntry) => {
-      if (entry && loaded) {
-        ++latest;
-        setEntries(previous => [entry, ...previous.filter(item => item.id !== entry.id)]
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 50));
-        setReadError(null);
-        setLoading(false);
-        return;
-      }
-      loaded = false;
-      const request = ++latest;
-      try {
-        const result = await historyRepository.list();
-        if (request === latest) { loaded = true; setEntries(result); setReadError(null); }
-      } catch {
-        if (request === latest) setReadError('Не удалось загрузить историю расчётов. Проверьте соединение с сервером и повторите попытку.');
-      } finally {
-        if (request === latest) setLoading(false);
-      }
-    };
-    const unsubscribe = historyRepository.subscribe(refresh);
-    void refresh();
-    return () => { ++latest; unsubscribe(); };
+    const pages = new HistoryPages(historyRepository.list, setView);
+    pager.current = pages;
+    const unsubscribe = historyRepository.subscribe(entry => pages.changed(entry));
+    void pages.refresh();
+    return () => { pages.cancel(); unsubscribe(); pager.current = null; };
   }, []);
 
   const change = useCallback(async (operation: () => Promise<void>) => {
@@ -51,6 +31,8 @@ export function useHistory() {
   const save = useCallback((entry: NewHistoryEntry) => change(() => historyRepository.add(entry)), [change]);
   const remove = useCallback((id: string) => change(() => historyRepository.remove(id)), [change]);
   const clear = useCallback(() => change(() => historyRepository.clear()), [change]);
+  const refresh = useCallback(() => { void pager.current?.refresh(); }, []);
+  const loadMore = useCallback(() => { void pager.current?.loadMore(); }, []);
 
-  return { entries, loading, error: writeError ?? readError, save, remove, clear };
+  return { ...view, error: writeError ?? view.error, readError: view.error, refresh, loadMore, save, remove, clear };
 }
