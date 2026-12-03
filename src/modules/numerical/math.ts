@@ -5,7 +5,7 @@ export type { Axis } from './parser';
 export interface PlotPoint { x: number; y: number }
 const axes: Axis[] = ['x', 'y', 'z'];
 
-function centralDifference(f: (t: number) => number, x: number, requested?: number): number {
+export function centralDifference(f: (t: number) => number, x: number, requested?: number): number {
   if (!Number.isFinite(x)) throw new Error('Координата точки должна быть конечным числом.');
   if (requested !== undefined && (!Number.isFinite(requested) || requested <= 0)) {
     throw new Error('Шаг должен быть положительным конечным числом.');

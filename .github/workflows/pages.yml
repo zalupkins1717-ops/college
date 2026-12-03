@@ -39,6 +39,9 @@ jobs:
       - name: Build application
         run: npm run build
 
+      - name: Run SQLite API tests
+        run: npm run test:sqlite
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
 

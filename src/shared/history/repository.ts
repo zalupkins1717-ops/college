@@ -1,4 +1,4 @@
-import type { HistoryRepository } from './database';
+import type { HistoryEntry, HistoryRepository } from './database';
 
 const apiBase = (import.meta.env.VITE_HISTORY_API_URL || '/api').replace(/\/+$/, '');
 
@@ -45,7 +45,7 @@ function serverRepository(): HistoryRepository {
 
   let session: Promise<void> | undefined;
   let channel: BroadcastChannel | undefined;
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(entry?: HistoryEntry) => void>();
 
   function refresh() {
     for (const listener of listeners) listener();
@@ -81,8 +81,7 @@ function serverRepository(): HistoryRepository {
     return session;
   }
 
-  async function request(expectedStatus: number, path = '', init?: RequestInit) {
-    const endpoint = '/history' + path;
+  async function request(expectedStatus: number, endpoint: string, init?: RequestInit) {
     await ready();
     let response = await apiFetch(endpoint, init);
     if (response.status === 401) {
@@ -90,21 +89,44 @@ function serverRepository(): HistoryRepository {
       await ready();
       response = await apiFetch(endpoint, init);
     }
-    if (response.status !== expectedStatus) throw new Error('Сервер истории вернул ошибку.');
+    if (response.status !== expectedStatus) {
+      if (response.status === 422 || response.status === 400 || response.status === 409) {
+        const body = await response.json().catch(() => null);
+        if (typeof body?.error === 'string') throw new Error(body.error);
+      }
+      throw new Error('Сервер истории вернул ошибку. Попробуйте ещё раз.');
+    }
     return response;
   }
 
-  function notify() {
-    refresh();
+  function notify(entry?: HistoryEntry) {
+    for (const listener of listeners) listener(entry);
     try { channel?.postMessage('changed'); } catch { /* Other tabs refresh when visible. */ }
   }
 
   return {
-    async list() {
-      return (await request(200)).json();
+    async list(before) {
+      const suffix = before ? '&before=' + encodeURIComponent(before) : '';
+      return (await request(200, '/history?view=summary' + suffix)).json();
+    },
+    async get(id) {
+      return (await request(200, '/history/' + encodeURIComponent(id))).json();
+    },
+    async calculate<T>(calculatorId: string, inputs: Record<string, string>, requestId?: string) {
+      const response = await request(201, '/calculate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ calculatorId, inputs, requestId: requestId ?? crypto.randomUUID() }),
+      });
+      const saved = await response.json() as { result: T; entry: HistoryEntry };
+      if (!saved?.entry?.id || saved.entry.calculatorId !== calculatorId || saved.result == null) {
+        throw new Error('Сервер не подтвердил запись расчёта.');
+      }
+      notify(saved.entry);
+      return saved;
     },
     async add(entry) {
-      await request(201, '', {
+      await request(201, '/history', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(entry),
@@ -112,11 +134,11 @@ function serverRepository(): HistoryRepository {
       notify();
     },
     async remove(id) {
-      await request(204, '/' + encodeURIComponent(id), { method: 'DELETE' });
+      await request(204, '/history/' + encodeURIComponent(id), { method: 'DELETE' });
       notify();
     },
     async clear() {
-      await request(204, '', { method: 'DELETE' });
+      await request(204, '/history', { method: 'DELETE' });
       notify();
     },
     subscribe(listener) {

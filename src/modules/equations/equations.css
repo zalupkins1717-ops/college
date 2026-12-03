@@ -1,0 +1,32 @@
+.equation-answer { margin-top: 6px; }
+.equation-method-hint { color: var(--muted); font-size: 14px; line-height: 1.7; margin-top: 12px; }
+.equation-scan > summary { color: var(--accent); display: list-item; list-style: disclosure-closed; }
+.equation-scan[open] > summary { list-style: disclosure-open; }
+.equation-scan summary::-webkit-details-marker { display: inline-block; }
+.equation-scan > .fields-grid { margin-top: 15px; }
+.equation-scan-actions, .equation-brackets { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 16px; }
+.equation-scan-actions .numeric-field { width: 7em; }
+.equation-brackets label { display: grid; gap: 6px; color: var(--muted); font-size: 14px; }
+.equation-brackets select { max-width: 100%; padding: 8px; border: 1px solid #bac4d2; border-radius: 4px; background: white; }
+.equation-report { margin-top: 24px; padding: 22px 24px; min-width: 0; }
+.equation-report > .numerical-plot, .equation-report > .equation-legend, .equation-step-controls { max-width: 920px; margin-inline: auto; }
+.equation-legend { display: flex; gap: 18px; font-size: 13px; color: var(--muted); flex-wrap: wrap; margin-top: 6px; }
+.equation-legend span { display: flex; align-items: center; gap: 7px; }
+.equation-legend span::before { content: ''; width: 22px; border-top: 2px solid var(--accent); }
+.equation-legend span + span::before { border-top: 2px dashed #ab4b13; }
+.equation-step-controls { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; margin-block: 18px 22px; }
+.equation-step-controls label { font-size: 14px; font-variant-numeric: tabular-nums; }
+.equation-step-controls > div { display: flex; align-items: center; gap: 10px; flex: 1 1 165px; }
+.equation-step-controls input { flex: 1; min-width: 50px; accent-color: var(--accent); }
+.equation-step-controls button { min-width: 34px; padding: 5px; height: 34px; }
+.equation-step-controls button:disabled, .equation-pages button:disabled { opacity: .4; }
+.equation-report .table-scroll { border: 1px solid var(--line); border-radius: 4px; }
+.equation-report td, .equation-report th { padding: 8px 11px; }
+.equation-report tbody th button { text-decoration: underline; text-underline-offset: 3px; padding: 3px 6px; color: var(--accent); }
+.equation-selected-row { background: #eef4ff; }
+.equation-pages { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 16px; align-items: center; padding-top: 12px; font-size: 13px; color: var(--muted); }
+.equation-pages button { color: var(--accent); }
+.equation-report > .muted { margin-top: 15px; }
+@media (max-width: 760px) {
+  .equation-report { padding: 18px; }
+}

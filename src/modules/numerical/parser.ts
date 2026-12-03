@@ -18,7 +18,7 @@ function finite(value: number): number {
 function tokenize(raw: string): Token[] {
   if (raw.length > 512) throw new Error('Сократите формулу до 512 символов.');
   const source = raw.toLowerCase().replaceAll('π', 'pi').replaceAll('−', '-')
-    .replace(/[×·]/g, '*').replaceAll('÷', '/').replaceAll(',', '.').trim();
+    .replace(/[×·]/g, '*').replaceAll('÷', '/').replaceAll('**', '^').replaceAll(',', '.').trim();
   if (!source) throw new Error('Введите формулу функции.');
   const lexer = /\s+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-z][a-z0-9]*|[()+\-*/^]/gy;
   const tokens: Token[] = [];

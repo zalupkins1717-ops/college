@@ -27,7 +27,7 @@ it('отправляет введённые данные в API и получа�
 
   await historyRepository.add(calculation);
   expect(await historyRepository.list()).toEqual([saved]);
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/session', '/api/history', '/api/history']);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/session', '/api/history', '/api/history?view=summary']);
   expect(fetch.mock.calls[1][1]).toMatchObject({ method: 'POST', credentials: 'same-origin', body: JSON.stringify(calculation) });
 });
 
@@ -109,4 +109,52 @@ it('останавливает отправку расчёта, если пол�
 
   await expect(historyRepository.add(calculation)).rejects.toThrow('персональную историю');
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('отправляет только параметры, получает вычисленный сервером ответ и уведомляет историю', async () => {
+  const requestId = 'c4e3c33d-c81c-44de-8305-db80b2d8d27b';
+  const inputs = { expression: 'x^2-2', x0: '1' };
+  const entry = { ...calculation, calculatorId: 'newton', id: 'id-1', inputs };
+  const answer = { result: { root: Math.SQRT2 }, entry };
+  vi.stubGlobal('document', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  vi.stubGlobal('BroadcastChannel', undefined);
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json(answer, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ ...entry, savedResult: answer.result }));
+  vi.stubGlobal('fetch', fetch);
+  const { historyRepository } = await import('./repository');
+  const notify = vi.fn();
+  const unsubscribe = historyRepository.subscribe(notify);
+  expect(await historyRepository.calculate('newton', inputs, requestId)).toEqual(answer);
+  expect(fetch.mock.calls[1][0]).toBe('/api/calculate');
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ calculatorId: 'newton', inputs, requestId });
+  expect(notify).toHaveBeenCalledExactlyOnceWith(entry);
+  expect((await historyRepository.get(entry.id)).savedResult).toEqual(answer.result);
+  expect(fetch.mock.calls[2][0]).toBe('/api/history/id-1');
+  unsubscribe();
+});
+
+it('показывает ошибку вычисления, которую вернул сервер', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(
+    Response.json({ error: 'На концах отрезка должны быть разные знаки.' }, { status: 422 }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const { historyRepository } = await import('./repository');
+  await expect(historyRepository.calculate('bisection', { expression: 'x^2+1' })).rejects.toThrow('разные знаки');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('запрашивает предыдущую страницу с идентификатором последнего показанного расчёта', async () => {
+  const entry = { ...calculation, id: 'one&two', createdAt: '2026-12-03T10:00:00Z' };
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json([entry]))
+    .mockResolvedValueOnce(Response.json([]));
+  vi.stubGlobal('fetch', fetch);
+  const { historyRepository } = await import('./repository');
+  const first = await historyRepository.list();
+  expect(await historyRepository.list(first[0].id)).toEqual([]);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/session', '/api/history?view=summary', '/api/history?view=summary&before=one%26two',
+  ]);
 });
