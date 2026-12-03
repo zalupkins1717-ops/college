@@ -2,9 +2,14 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Download, History, RotateCcw, Trash2 } from 'lucide-react';
 import type { HistoryEntry } from '../../shared/hooks/useHistory';
+import type { HistoryView } from '../../shared/history/pages';
 
 interface HistoryPageProps {
-  loading: boolean;
+  status: HistoryView['status'];
+  hasMore: boolean;
+  onLoadMore: () => void;
+  onRefresh: () => void;
+  readError: string | null;
   entries: HistoryEntry[];
   onRemove: (id: string) => void;
   onClear: () => void;
@@ -55,7 +60,7 @@ function downloadHistory(entries: HistoryEntry[]) {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-export default function HistoryPage({ loading, entries, onRemove, onClear, onRestore, error }: HistoryPageProps) {
+export default function HistoryPage({ status, hasMore, onLoadMore, onRefresh, readError, entries, onRemove, onClear, onRestore, error }: HistoryPageProps) {
   const [confirmClear, setConfirmClear] = useState(false);
 
   function clearHistory() {
@@ -73,14 +78,17 @@ export default function HistoryPage({ loading, entries, onRemove, onClear, onRes
         </div>
       </header>
 
-      {error && <p className="inline-error" role="alert">{error}</p>}
+      {error && <div role="alert">
+        <p className="inline-error">{error}</p>
+        {readError && <button type="button" className="button button-secondary" onClick={onRefresh}>Обновить историю</button>}
+      </div>}
 
-      {loading ? <p role="status">Загрузка истории…</p> : entries.length > 0 ? (
+      {status === 'initial' ? <p role="status">Загрузка истории…</p> : entries.length > 0 ? (
         <>
           <div className="history-actions">
-            <p className="history-count">Сохранено: {entries.length} из 50</p>
+            <p className="history-count">Показано расчётов: {entries.length}</p>
             <button className="button button-secondary" type="button" onClick={() => downloadHistory(entries)}>
-              <Download size={16} aria-hidden="true" /> Скачать CSV
+              <Download size={16} aria-hidden="true" /> Скачать показанные в CSV
             </button>
             <button className="button button-ghost" type="button" onClick={() => setConfirmClear(true)}>
               <Trash2 size={16} aria-hidden="true" /> Очистить историю
@@ -125,9 +133,13 @@ export default function HistoryPage({ loading, entries, onRemove, onClear, onRes
               </article>
             ))}
           </div>
-          <p className="muted">В истории остаются последние 50 расчётов.</p>
+          {hasMore && <div className="history-pagination">
+            <button type="button" className="button button-secondary" disabled={status !== 'idle'} onClick={onLoadMore}>
+              {status === 'more' ? 'Загрузка…' : 'Показать ещё'}
+            </button>
+          </div>}
         </>
-      ) : (
+      ) : readError ? null : (
         <section className="empty-state">
           <History size={34} strokeWidth={1.4} aria-hidden="true" />
           <h2>Здесь будут ваши расчёты</h2>
