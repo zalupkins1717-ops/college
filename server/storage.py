@@ -42,8 +42,7 @@ class Session:
     def write(self, owner=None):
         transaction = self.connection.transaction() if self.postgres else self.connection
         with transaction:
-            # PostgreSQL can have simultaneous writers. Serialize one user's mutations
-            # so concurrent inserts still retain exactly the most recent 50 entries.
+            # Lock one owner's changes so a replay cannot race a write or deletion.
             if not self.postgres:
                 # Take the writer lock before checking for concurrent duplicate requests.
                 self.execute("BEGIN IMMEDIATE")

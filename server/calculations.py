@@ -10,7 +10,6 @@ from threading import Lock
 import uuid
 
 
-LIMIT = 50
 ENGINE_TIMEOUT = 10
 MAX_ENGINE_OUTPUT = 8 * 1024 * 1024
 
@@ -120,9 +119,6 @@ def insert_entry(db, owner, entry, entry_id):
                (entry_id, owner, now, entry["calculatorId"], entry["title"], encoded(entry["inputs"]),
                 entry["summary"], encoded(entry["details"]), entry["unit"],
                 encoded(entry["numericalResult"]) if "numericalResult" in entry else None))
-    db.execute("""DELETE FROM calculations WHERE owner=? AND sequence <=
-        (SELECT sequence FROM calculations WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET ?)""",
-               (owner, owner, LIMIT))
     return {**entry, "id": entry_id, "createdAt": now}
 
 

@@ -241,13 +241,39 @@ class HistoryAPI(unittest.TestCase):
         self.assertEqual(self.call("DELETE", "/api/history/" + id_, a)[0], 204)
         self.assertEqual(self.rows(a), [])
 
-    def test_retains_latest_fifty(self):
-        cookie = self.session()
-        for number in range(52):
+    def test_pages_all_saved_calculations_and_keeps_old_request_id(self):
+        cookie, other = self.session(), self.session()
+        inputs = {"expression": "x^2", "x": "3"}
+        rid = str(uuid.uuid4())
+        first = self.calculate(cookie, "derivative", inputs, rid)
+        self.assertEqual(first[0], 201)
+        for number in range(55):
             entry = self.entry()
             entry["inputs"]["x"] = str(number)
             self.assertEqual(self.call("POST", "/api/history", cookie, entry)[0], 201)
-        self.assertEqual([int(r["inputs"]["x"]) for r in self.rows(cookie)], list(range(51, 1, -1)))
+
+        status, first_page, _ = self.call("GET", "/api/history?view=summary", cookie)
+        self.assertEqual(status, 200)
+        page = json.loads(first_page)
+        self.assertEqual([int(row["inputs"]["x"]) for row in page], list(range(54, 4, -1)))
+        cursor = page[-1]["id"]
+        next_url = "/api/history?view=summary&before=" + cursor
+        status, second_page, _ = self.call("GET", next_url, cookie)
+        self.assertEqual(status, 200)
+        older = json.loads(second_page)
+        self.assertEqual([int(row["inputs"]["x"]) for row in older[:-1]], list(range(4, -1, -1)))
+        self.assertEqual(older[-1]["id"], first[1]["entry"]["id"])
+        self.assertEqual(len({row["id"] for row in page + older}), 56)
+        self.assertEqual(self.calculate(cookie, "derivative", inputs, rid), first)
+        self.assertEqual(json.loads(self.call("GET", "/api/history?before=" + older[-1]["id"], cookie)[1]), [])
+
+        self.assertEqual(self.calculate(other, "derivative", inputs)[0], 201)
+        self.assertEqual(json.loads(self.call("GET", next_url, other)[1]), [])
+        self.assertEqual(self.call("DELETE", "/api/history/" + cursor, cookie)[0], 204)
+        self.assertEqual(json.loads(self.call("GET", next_url, cookie)[1]), [])
+        self.assertEqual(len(self.rows(other)), 1)
+        for bad in ("", "not-a-uuid", cursor + "&before=" + cursor):
+            self.assertEqual(self.call("GET", "/api/history?before=" + bad, cookie)[0], 400)
 
     def test_validation_and_required_session(self):
         cookie = self.session()
@@ -330,14 +356,19 @@ class HistoryAPI(unittest.TestCase):
                       {"Origin": "https://other.example", "X-Mera-Client": "pages"}]:
             self.assertEqual(self.call("GET", "/api/session", **extra)[0], 403)
 
-    def test_concurrent_inserts_keep_limit(self):
+    def test_concurrent_inserts_page_without_loss(self):
         cookie = self.session()
         with ThreadPoolExecutor(max_workers=5) as workers:
             statuses = list(workers.map(
                 lambda i: self.call("POST", "/api/history", cookie, self.entry(str(i)))[0], range(55)
             ))
         self.assertEqual(set(statuses), {201})
-        self.assertEqual(len(self.rows(cookie)), 50)
+        page = self.rows(cookie)
+        self.assertEqual(len(page), 50)
+        path = "/api/history?before=" + page[-1]["id"]
+        status, data, _ = self.call("GET", path, cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual({e["calculatorId"] for e in page + json.loads(data)}, {str(i) for i in range(55)})
 
 
 if __name__ == "__main__":

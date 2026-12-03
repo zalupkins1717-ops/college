@@ -28,6 +28,7 @@ else:
 ROOT = Path(__file__).resolve().parent.parent
 COOKIE = "mera_session"
 MAX_BYTES = 4 * 1024 * 1024
+HISTORY_PAGE_SIZE = 50
 TOKEN_PATTERN = r"[A-Za-z0-9_-]{43}"
 
 
@@ -195,7 +196,8 @@ class Handler(BaseHTTPRequestHandler):
 
     @route("GET", "/api/history")
     def list_history(self, db, owner):
-        summary = parse_qs(urlsplit(self.path).query).get("view") == ["summary"]
+        query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+        summary = query.get("view") == ["summary"]
         columns = "id,created_at,calculator,inputs,title,summary,details,unit"
         # Curves can contain thousands of points; list views need only scalar values.
         numeric = "numerical_result"
@@ -206,8 +208,20 @@ class Handler(BaseHTTPRequestHandler):
                 EXISTS (SELECT 1 FROM calculation_receipts r WHERE r.calculation_id=calculations.id)
                 OR numerical_result NOT LIKE ?) THEN NULL ELSE numerical_result END"""
             params = ('%"value"%', owner)
+        where = "owner=?"
+        if "before" in query:
+            cursor = query["before"]
+            try:
+                if len(cursor) != 1:
+                    raise ValueError
+                entry_id = str(uuid.UUID(cursor[0]))
+            except ValueError:
+                raise ApiError(400, "Некорректный курсор истории.") from None
+            # A missing or foreign cursor yields NULL, hence an empty page.
+            where += " AND sequence < (SELECT sequence FROM calculations WHERE owner=? AND id=?)"
+            params += (owner, entry_id)
         rows = db.execute(f"SELECT {columns}, {numeric} AS numerical_result FROM calculations "
-                          "WHERE owner=? ORDER BY sequence DESC", params)
+                          f"WHERE {where} ORDER BY sequence DESC LIMIT ?", (*params, HISTORY_PAGE_SIZE))
         entries = [stored(row) for row in rows]
         if summary:
             entries = [compact_entry(entry) for entry in entries]
