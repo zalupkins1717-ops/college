@@ -6,12 +6,13 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import uuid
 from unittest.mock import patch
 
 if __package__:
-    from . import app
+    from . import app, calculations, storage
 else:
-    import app
+    import app, calculations, storage
 
 
 class HistoryAPI(unittest.TestCase):
@@ -83,6 +84,126 @@ class HistoryAPI(unittest.TestCase):
         status, data, _ = self.call("GET", "/api/history", cookie)
         self.assertEqual(status, 200)
         return json.loads(data)
+
+    def calculate(self, cookie, method, inputs, request_id=None):
+        data = {"requestId": request_id or str(uuid.uuid4()), "calculatorId": method, "inputs": inputs}
+        status, body, _ = self.call("POST", "/api/calculate", cookie, data)
+        return status, json.loads(body)
+
+    def test_calculates_and_stores_all_eleven_methods(self):
+        cookie = self.session()
+        root_inputs = {"expression": "x^2-2", "a": "1", "b": "2", "x0": "1.5",
+                       "epsilon": "1e-8", "maxIterations": "80"}
+        inputs = {
+            "area": {"a": "2", "b": "3", "ea": "0.1", "eb": "0.2", "unit": "см", "tolerance": "5"},
+            "errors": {"exact": "20", "approx": "21"},
+            "rounding": {"x": "1.515", "digits": "2"},
+            "operations": {"a": "2", "b": "3", "ea": "0.1", "eb": "0.2", "operation": "×"},
+            "cancellation": {"a": "3", "b": "2", "ea": "0.1", "eb": "0.2"},
+            "derivative": {"expression": "x^2", "x": "3"},
+            "partial": {"expression": "x*y", "axis": "x", "x": "1", "y": "2", "z": "0"},
+            "plot": {"expression": "x^2", "min": "-2", "max": "2"},
+            **{name: root_inputs for name in ("bisection", "chord", "newton")},
+        }
+        for method, fields in inputs.items():
+            with self.subTest(method=method):
+                status, output = self.calculate(cookie, method, fields)
+                self.assertEqual(status, 201, output)
+                result, entry = output["result"], output["entry"]
+                self.assertEqual((entry["calculatorId"], entry["inputs"]), (method, fields))
+                status, body, _ = self.call("GET", "/api/history/" + entry["id"], cookie)
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["savedResult"], result)
+                if method in ("bisection", "chord", "newton"):
+                    self.assertAlmostEqual(result["root"], 2**0.5, places=6)
+                    self.assertEqual(entry["numericalResult"]["value"], result["root"])
+                if method == "plot":
+                    self.assertTrue(result["segments"])
+                    self.assertNotIn("numericalResult", entry)
+        status, compact, _ = self.call("GET", "/api/history?view=summary", cookie)
+        self.assertEqual(status, 200)
+        summaries = json.loads(compact)
+        self.assertEqual(len(summaries), 11)
+        self.assertNotIn(b'"segments"', compact)
+        self.assertNotIn(b'"savedResult"', compact)
+        self.assertAlmostEqual(next(e for e in summaries if e["calculatorId"] == "derivative")["numericalResult"]["value"], 6)
+        self.assertGreater(len(self.call("GET", "/api/history", cookie)[1]), len(compact))
+
+    def test_retry_conflict_and_unique_ids_per_session(self):
+        a, b = self.session(), self.session()
+        rid = str(uuid.uuid4())
+        values = {"expression": "x^2", "x": "3"}
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            responses = list(workers.map(lambda _: self.calculate(a, "derivative", values, rid), range(7)))
+        original = responses[0]
+        self.assertEqual(original[0], 201)
+        self.assertTrue(all(answer == original for answer in responses))
+        self.assertEqual(len(self.rows(a)), 1)
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.calculate(a, "derivative", dict(reversed(list(values.items()))), rid), original)
+        self.assertEqual(self.calculate(a, "derivative", {**values, "x": "5"}, rid)[0], 409)
+        self.assertEqual(self.calculate(b, "derivative", values, rid)[0], 201)
+        path = "/api/history/" + original[1]["entry"]["id"]
+        self.assertEqual(self.call("GET", path, b)[0], 404)
+        self.assertEqual(self.call("DELETE", path, a)[0], 204)
+        self.assertEqual(self.call("GET", path, a)[0], 404)
+        with self.server.database.session() as db:
+            receipt = db.execute("SELECT 1 FROM calculation_receipts WHERE calculation_id=?",
+                                 (original[1]["entry"]["id"],)).fetchone()
+            self.assertIsNone(receipt)
+
+    def test_calc_rejects_bad_input_without_writing(self):
+        cookie = self.session()
+        self.assertEqual(self.calculate(None, "derivative", {})[0], 401)
+        self.assertEqual(self.calculate(cookie, "missing", {})[0], 422)
+        self.assertEqual(self.calculate(cookie, "plot", {}, "bad-id")[0], 400)
+        self.assertEqual(self.calculate(cookie, "derivative", {"expression": 3})[0], 400)
+        self.assertEqual(self.calculate(cookie, "newton", {"expression": "("})[0], 422)
+        status, _ = self.calculate(cookie, "derivative", {"z" + str(i): "x" * 4096 for i in range(20)})
+        self.assertEqual(status, 413)
+        self.assertEqual(self.rows(cookie), [])
+
+    def test_interrupted_write_rolls_back_and_retries(self):
+        cookie, request_id = self.session(), str(uuid.uuid4())
+        original_execute = storage.Session.execute
+
+        def fail_receipt(db, sql, params=()):
+            if sql.startswith("INSERT INTO calculation_receipts"):
+                raise self.server.database.error("temporary write failure")
+            return original_execute(db, sql, params)
+
+        values = {"expression": "x^2", "x": "3"}
+        with patch.object(storage.Session, "execute", fail_receipt):
+            self.assertEqual(self.calculate(cookie, "derivative", values, request_id)[0], 503)
+        self.assertEqual(self.rows(cookie), [])
+        self.assertEqual(self.calculate(cookie, "derivative", values, request_id)[0], 201)
+        self.assertEqual(len(self.rows(cookie)), 1)
+
+    def test_worker_timeout_limit_and_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "worker.cjs"
+            script.write_text("process.stdin.resume()")
+            engine = calculations.CalculationEngine(script)
+            try:
+                with patch.object(calculations, "ENGINE_TIMEOUT", 0.4):
+                    with self.assertRaises(calculations.ApiError) as timeout:
+                        engine.run("derivative", {})
+                self.assertEqual(timeout.exception.status, 503)
+                self.assertIsNone(engine.process)
+                script.write_text("process.stdin.on('data', () => console.log('x'.repeat(1000)))")
+                with patch.object(calculations, "MAX_ENGINE_OUTPUT", 100):
+                    with self.assertRaises(calculations.ApiError) as too_large:
+                        engine.run("derivative", {})
+                self.assertEqual(too_large.exception.status, 503)
+                self.assertIsNone(engine.process)
+                engine.script = self.server.calculations.engine.script
+                result = engine.run("derivative", {"expression": "x^2", "x": "3"})
+                self.assertAlmostEqual(result["result"]["value"], 6)
+                process = engine.process
+            finally:
+                engine.close()
+            self.assertIsNotNone(process.poll())
 
     def test_records_survive_restart(self):
         cookie = self.session()

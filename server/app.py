@@ -1,6 +1,5 @@
 """Serve the built Mera app and its calculation history."""
 import argparse
-from datetime import datetime, timezone
 from hashlib import sha256
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
@@ -13,29 +12,22 @@ from pathlib import Path
 import re
 import secrets
 import shutil
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 import uuid
 
 if __package__:
     from .storage import Database
+    from .calculations import (ApiError, CalculationEngine, CalculationService, compact_entry,
+                               encoded, fetch_entry, insert_entry, stored, unpack_result, valid_inputs, valid_text)
 else:
     from storage import Database
+    from calculations import (ApiError, CalculationEngine, CalculationService, compact_entry,
+                              encoded, fetch_entry, insert_entry, stored, unpack_result, valid_inputs, valid_text)
 
 ROOT = Path(__file__).resolve().parent.parent
 COOKIE = "mera_session"
-LIMIT = 50
 MAX_BYTES = 4 * 1024 * 1024
 TOKEN_PATTERN = r"[A-Za-z0-9_-]{43}"
-
-
-def encoded(value):
-    return json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
-
-
-def text(value, limit):
-    return isinstance(value, str) and "\0" not in value and len(value) <= limit and not any(
-        "\ud800" <= char <= "\udfff" for char in value
-    )
 
 
 def number(value):
@@ -69,15 +61,14 @@ def valid_entry(entry):
     required = {"calculatorId", "inputs", "title", "summary", "unit", "details"}
     if not isinstance(entry, dict) or not required <= entry.keys() <= required | {"numericalResult"}:
         return False
-    if not all(text(entry[k], limit) for k, limit in [
+    if not all(valid_text(entry[k], limit) for k, limit in [
         ("calculatorId", 80), ("title", 240), ("summary", 4096), ("unit", 80)
     ]) or not entry["calculatorId"] or not entry["title"]:
         return False
     inputs, details = entry["inputs"], entry["details"]
-    return (isinstance(inputs, dict) and len(inputs) <= 64
-            and all(text(k, 100) and text(v, 4096) for k, v in inputs.items())
+    return (valid_inputs(inputs)
             and isinstance(details, list) and len(details) <= 100
-            and all(text(v, 4096) for v in details)
+            and all(valid_text(v, 4096) for v in details)
             and ("numericalResult" not in entry or valid_result(entry["numericalResult"])))
 
 
@@ -101,15 +92,20 @@ def parse_public_origin(value):
     return f"{origin.scheme}://{hostname}"
 
 
-def stored(row):
-    entry = {
-        "id": row["id"], "createdAt": row["created_at"], "calculatorId": row["calculator"],
-        "inputs": json.loads(row["inputs"]), "title": row["title"], "summary": row["summary"],
-        "details": json.loads(row["details"]), "unit": row["unit"],
-    }
-    if row["numerical_result"] is not None:
-        entry["numericalResult"] = json.loads(row["numerical_result"])
-    return entry
+def route(method, path, *, anonymous=False):
+    """Describe an HTTP API endpoint and whether it can open an anonymous session."""
+    def decorate(handler):
+        handler.route = ((method, path), anonymous)
+        return handler
+    return decorate
+
+
+class MeraServer(ThreadingHTTPServer):
+    def server_close(self):
+        super().server_close()
+        if hasattr(self, "calculations"):
+            self.calculations.engine.close()
+            self.database.close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -151,6 +147,7 @@ class Handler(BaseHTTPRequestHandler):
         token = cookies[COOKIE].value if COOKIE in cookies else ""
         return token if re.fullmatch(TOKEN_PATTERN, token) else None
 
+    @route("GET", "/api/session", anonymous=True)
     def session(self, db, owner):
         if owner is not None:
             self.respond(204)
@@ -166,75 +163,93 @@ class Handler(BaseHTTPRequestHandler):
             cookie += "; Secure"
         self.respond(204, cookie=cookie)
 
-    def add_entry(self, db, owner):
+    def json_body(self, limit):
         if self.headers.get_content_type() != "application/json":
-            self.fail(415)
-            return
+            raise ApiError(415, "Ожидается JSON.")
         length = self.headers.get("Content-Length", "")
         if not re.fullmatch(r"[0-9]{1,10}", length):
-            self.fail(400)
-            return
-        if int(length) > MAX_BYTES:
-            self.fail(413)
-            return
+            raise ApiError(400, "Неизвестный размер запроса.")
+        if int(length) > limit:
+            raise ApiError(413, "Слишком большой объём данных.")
         try:
-            entry = json.loads(self.rfile.read(int(length)).decode("utf-8"))
+            return json.loads(self.rfile.read(int(length)).decode("utf-8"))
         except (ValueError, RecursionError):
-            self.fail(400)
-            return
+            raise ApiError(400, "Некорректный JSON.") from None
+
+    @route("POST", "/api/calculate")
+    def calculate(self, db, owner):
+        command = self.json_body(64 * 1024)
+        output = self.server.calculations.calculate(db, owner, command)
+        self.respond(201, encoded(output).encode())
+
+    @route("POST", "/api/history")
+    def add_entry(self, db, owner):
+        # Earlier builds can still send their completed calculation.
+        entry = self.json_body(MAX_BYTES)
         if not valid_entry(entry):
-            self.fail(400)
-            return
-        now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            raise ApiError(400, "Некорректная запись истории.")
         with db.write(owner):
-            db.execute("""INSERT INTO calculations
-                (id,owner,created_at,calculator,title,inputs,summary,details,unit,numerical_result)
-                VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                       (str(uuid.uuid4()), owner, now, entry["calculatorId"], entry["title"],
-                        encoded(entry["inputs"]), entry["summary"], encoded(entry["details"]), entry["unit"],
-                        encoded(entry["numericalResult"]) if "numericalResult" in entry else None))
-            db.execute("""DELETE FROM calculations WHERE owner=? AND sequence <=
-                (SELECT sequence FROM calculations WHERE owner=? ORDER BY sequence DESC LIMIT 1 OFFSET ?)""",
-                       (owner, owner, LIMIT))
+            insert_entry(db, owner, entry, str(uuid.uuid4()))
         self.respond(201)
 
+    @route("GET", "/api/history")
+    def list_history(self, db, owner):
+        summary = parse_qs(urlsplit(self.path).query).get("view") == ["summary"]
+        columns = "id,created_at,calculator,inputs,title,summary,details,unit"
+        # Curves can contain thousands of points; list views need only scalar values.
+        numeric = "CASE WHEN calculator='plot' THEN NULL ELSE numerical_result END" if summary else "numerical_result"
+        rows = db.execute(f"SELECT {columns}, {numeric} AS numerical_result FROM calculations "
+                          "WHERE owner=? ORDER BY sequence DESC", (owner,))
+        entries = [stored(row) for row in rows]
+        if summary:
+            entries = [compact_entry(entry) for entry in entries]
+        self.respond(200, encoded(entries).encode())
+
+    @route("GET", "/api/history/:id")
+    def get_entry(self, db, owner):
+        row = fetch_entry(db, owner, self.entry_id)
+        if row is None:
+            self.fail(404)
+            return
+        entry = stored(row)
+        if row["result_payload"] is not None:
+            entry["savedResult"] = unpack_result(row["result_payload"], entry)
+        self.respond(200, encoded(entry).encode())
+
+    @route("DELETE", "/api/history")
+    def clear_history(self, db, owner):
+        with db.write(owner):
+            db.execute("DELETE FROM calculations WHERE owner=?", (owner,))
+        self.respond(204)
+
+    @route("DELETE", "/api/history/:id")
+    def remove_entry(self, db, owner):
+        with db.write(owner):
+            db.execute("DELETE FROM calculations WHERE id=? AND owner=?", (self.entry_id, owner))
+        self.respond(204)
+
     def history(self, path):
+        if path.startswith("/api/history/"):
+            try:
+                self.entry_id = str(uuid.UUID(path[len("/api/history/"):]))
+            except ValueError:
+                self.fail(400)
+                return
+            path = "/api/history/:id"
+        endpoint = self.server.routes.get((self.command, path))
+        if endpoint is None:
+            self.fail(405 if path in self.server.api_paths else 404)
+            return
+        handler, anonymous = endpoint
         with self.server.database.session() as db:
             token = self.token()
-            owner = None
-            if token:
-                digest = session_owner(token)
-                if db.execute("SELECT 1 FROM sessions WHERE owner=?", (digest,)).fetchone():
-                    owner = digest
-            if path == "/api/session" and self.command == "GET":
-                self.session(db, owner)
-                return
-            if owner is None:
+            owner = session_owner(token) if token else None
+            if owner and not db.execute("SELECT 1 FROM sessions WHERE owner=?", (owner,)).fetchone():
+                owner = None
+            if not anonymous and owner is None:
                 self.fail(401)
                 return
-            if path == "/api/history":
-                if self.command == "GET":
-                    rows = db.execute("SELECT * FROM calculations WHERE owner=? ORDER BY sequence DESC", (owner,))
-                    self.respond(200, encoded([stored(row) for row in rows]).encode())
-                elif self.command == "POST":
-                    self.add_entry(db, owner)
-                elif self.command == "DELETE":
-                    with db.write(owner):
-                        db.execute("DELETE FROM calculations WHERE owner=?", (owner,))
-                    self.respond(204)
-                else:
-                    self.fail(405)
-            elif self.command == "DELETE" and path.startswith("/api/history/"):
-                try:
-                    id_ = str(uuid.UUID(path[len("/api/history/"):]))
-                except ValueError:
-                    self.fail(400)
-                    return
-                with db.write(owner):
-                    db.execute("DELETE FROM calculations WHERE id=? AND owner=?", (id_, owner))
-                self.respond(204)
-            else:
-                self.fail(404)
+            handler(self, db, owner)
 
     def static(self, path):
         # Resolve links as well as ".."; only public build artifacts may be served.
@@ -301,6 +316,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.static(path)
             else:
                 self.fail(405)
+        except ApiError as error:
+            self.respond(error.status, encoded({"error": str(error)}).encode())
         except (UnicodeError, ValueError):
             self.fail(400)
         except self.server.database.error:
@@ -316,8 +333,16 @@ def make_server(db_path, dist, port, host="127.0.0.1", public_origin=None, front
     if not database_url and (db_path == dist or dist in db_path.parents):
         raise ValueError("Храните базу SQLite за пределами каталога dist.")
     database = Database(db_path, database_url)
-    server = ThreadingHTTPServer((host, port), Handler)
+    try:
+        server = MeraServer((host, port), Handler)
+    except OSError:
+        database.close()
+        raise
     server.database, server.dist = database, dist
+    server.routes = {handler.route[0]: (handler, handler.route[1])
+                     for handler in vars(Handler).values() if hasattr(handler, "route")}
+    server.api_paths = {path for method, path in server.routes}
+    server.calculations = CalculationService(CalculationEngine())
     server.public_origin = public_origin
     server.frontend_origin = frontend_origin
     port = server.server_address[1]
