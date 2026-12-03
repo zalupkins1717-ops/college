@@ -12,7 +12,7 @@
   --sidebar-width: 252px;
 }
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 360px; font-size: 15px; line-height: 1.5; }
+body { margin: 0; min-width: 320px; font-size: 15px; line-height: 1.5; }
 button, input, select { font: inherit; color: inherit; }
 button, a, input, select { -webkit-tap-highlight-color: transparent; outline-offset: 4px; }
 button { cursor: pointer; background: none; border: 0; }
@@ -306,3 +306,40 @@ tbody tr:last-child > * { border-bottom: 0; }
 .history-inputs dl > div { display: flex; flex-wrap: wrap; gap: .5rem; }
 .history-inputs dt { color: #475569; }
 .history-inputs dd { margin: 0; overflow-wrap: anywhere; }
+
+/* The instrument navigation stays consistent across all workspaces. */
+:root { --sidebar-width: 226px; }
+.sidebar { background: #102d31; border-right: 1px solid #163b40; color: #e6f4f1; padding: 23px 13px 15px; }
+.sidebar-brand { padding: 0 11px 26px; }
+.sidebar .brand-mark { width: 35px; height: 35px; background: #a0eed1; color: #103c3b; border-radius: 9px; }
+.sidebar .brand-name { color: #f0f8f6; font-size: 30px; font-weight: 600; }
+.sidebar .brand-period { display: inline; color: #9ee8d0; }
+.sidebar .nav-group-label { color: #a4c5c2; font-size: 11px; font-weight: 560; letter-spacing: .07em; text-transform: uppercase; margin-bottom: 5px; }
+.sidebar .library-label { margin-top: 21px; }
+.sidebar .nav-item { min-height: 36px; padding: 7px 10px; margin: 2px 0; gap: 9px; color: #d3e2e2; border-radius: 6px; font-size: 14px; }
+.sidebar .nav-item svg { color: #9fbfbe; }
+.sidebar .nav-item:hover { background: #204246; color: #fff; }
+.sidebar .nav-item.nav-active { background: #21514d; color: #c6ffe9; box-shadow: inset 3px 0 #83dcb9; }
+.sidebar .nav-active svg { color: #9aebcb; }
+.sidebar .nav-count { padding: 0 5px; color: #c9efdf; background: #335354; }
+.sidebar :focus-visible { outline-color: #8fe6c8; }
+.sidebar .mobile-close { color: #def6ee; }
+.sidebar-navigation { scrollbar-color: #476c69 transparent; scrollbar-width: thin; }
+.topbar { height: 55px; background: #fff; }
+.main-shell { min-height: 100vh; background: #f6f8f5; }
+.main-content-studio { padding: 25px clamp(17px, 2.45vw, 42px) 42px; max-width: 1600px; }
+.plot-studio-link { display: inline-flex; gap: 6px; align-items: center; margin-top: 10px; color: #006d5c; font-size: 14px; font-weight: 550; }
+.plot-studio-link:hover { text-decoration: underline; }
+@media (min-width: 761px) and (max-width: 1160px) {
+  :root { --sidebar-width: 200px; }
+  .sidebar { padding-inline: 8px; }
+  .topbar { padding-inline: 21px; }
+  .main-content-studio { padding: 21px 16px 36px; }
+}
+@media (max-width: 760px) {
+  .sidebar { width: min(282px, 84vw); }
+  .topbar { height: 50px; }
+  .main-content-studio { padding: 17px 13px 28px; }
+  .sidebar-brand { padding-bottom: 25px; }
+  .sidebar .nav-item { min-height: 41px; }
+}
