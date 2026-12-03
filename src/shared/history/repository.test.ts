@@ -143,3 +143,18 @@ it('показывает ошибку вычисления, которую ве�
   await expect(historyRepository.calculate('bisection', { expression: 'x^2+1' })).rejects.toThrow('разные знаки');
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it('запрашивает предыдущую страницу с идентификатором последнего показанного расчёта', async () => {
+  const entry = { ...calculation, id: 'one&two', createdAt: '2026-12-03T10:00:00Z' };
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json([entry]))
+    .mockResolvedValueOnce(Response.json([]));
+  vi.stubGlobal('fetch', fetch);
+  const { historyRepository } = await import('./repository');
+  const first = await historyRepository.list();
+  expect(await historyRepository.list(first[0].id)).toEqual([]);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/session', '/api/history?view=summary', '/api/history?view=summary&before=one%26two',
+  ]);
+});

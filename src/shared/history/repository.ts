@@ -105,8 +105,9 @@ function serverRepository(): HistoryRepository {
   }
 
   return {
-    async list() {
-      return (await request(200, '/history?view=summary')).json();
+    async list(before) {
+      const suffix = before ? '&before=' + encodeURIComponent(before) : '';
+      return (await request(200, '/history?view=summary' + suffix)).json();
     },
     async get(id) {
       return (await request(200, '/history/' + encodeURIComponent(id))).json();

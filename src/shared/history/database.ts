@@ -18,7 +18,7 @@ export type NewHistoryEntry = Omit<HistoryEntry, 'id' | 'createdAt'>;
 
 export interface HistoryRepository {
   add(entry: NewHistoryEntry): Promise<void>;
-  list(): Promise<HistoryEntry[]>;
+  list(before?: string): Promise<HistoryEntry[]>;
   get(id: string): Promise<HistoryEntry>;
   calculate<T>(calculatorId: string, inputs: Record<string, string>, requestId?: string): Promise<{ result: T; entry: HistoryEntry }>;
   remove(id: string): Promise<void>;
