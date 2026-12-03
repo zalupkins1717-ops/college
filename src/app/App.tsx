@@ -1,9 +1,9 @@
-import { lazy, Suspense, useState } from 'react';
-import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { BookOpen, ChevronRight, History, Menu, X, Spline, Axis3D, ChartNoAxesCombined, BetweenHorizontalStart, GitCommitHorizontal, Tangent } from 'lucide-react';
 import { calculators, getCalculator, isCalculatorId } from '../modules/calculators/model/catalog';
 import CalculatorPage from '../modules/calculators/CalculatorPage';
-import ReferencePage from '../modules/reference/ReferencePage';
+import LoadingPanel from '../shared/ui/LoadingPanel';
 import HistoryPage from '../modules/history/HistoryPage';
 import { useHistory } from '../shared/hooks/useHistory';
 import type { HistoryEntry } from '../shared/hooks/useHistory';
@@ -12,6 +12,7 @@ import { isNumericalMode, numericalTitles } from '../modules/numerical/service';
 import { equationTitles, isEquationMode } from '../modules/equations/solve';
 import { Logo } from '../shared/ui/Logo';
 
+const ReferencePage = lazy(() => import('../modules/reference/ReferencePage'));
 const EquationPage = lazy(() => import('../modules/equations/EquationPage'));
 const equationLinks = [
   { id: 'bisection', icon: BetweenHorizontalStart },
@@ -25,6 +26,19 @@ function AppShell() {
   const history = useHistory();
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
+  const navigationType = useNavigationType();
+  const topic = location.pathname === '/reference' ? new URLSearchParams(location.search).get('tool') ?? '' : '';
+  const screen = location.pathname + ':' + topic;
+  const previousScreen = useRef(screen);
+  useLayoutEffect(() => {
+    if (previousScreen.current === screen) return;
+    previousScreen.current = screen;
+    // In-page changes such as graph mode, search and step selection keep their position.
+    if (navigationType !== 'POP') {
+      window.scrollTo(0, 0);
+      document.getElementById('main-content')?.focus({ preventScroll: true });
+    }
+  }, [screen, navigationType]);
   const navigate = useNavigate();
   const currentId = location.pathname.split('/')[1];
   const equation = isEquationMode(currentId);
@@ -51,14 +65,14 @@ function AppShell() {
       </nav>
     </aside>
 
-    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="mobile-menu icon-button" aria-label="Открыть меню" onClick={() => setMobileOpen(true)}><Menu size={21} /></button><span className="breadcrumb-root">{isLibrary ? 'Материалы' : equation ? 'Уравнения' : isNumericalMode(currentId) ? 'Численные методы' : 'Калькуляторы'}</span><ChevronRight size={13} /><span>{title}</span></div><div className="topbar-right"><Link to="/reference" className="topbar-help"><BookOpen size={18} /><span>Справочник</span></Link></div></header>
+    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="mobile-menu icon-button" aria-label="Открыть меню" onClick={() => setMobileOpen(true)}><Menu size={21} /></button><span className="breadcrumb-root">{isLibrary ? 'Материалы' : equation ? 'Уравнения' : isNumericalMode(currentId) ? 'Численные методы' : 'Калькуляторы'}</span><ChevronRight size={13} /><span>{title}</span></div><div className="topbar-right"><Link to={isLibrary ? "/reference" : "/reference?tool=" + currentId} className="topbar-help"><BookOpen size={18} /><span>Справочник</span></Link></div></header>
       <main id="main-content" className={equation ? "main-content main-content-studio" : "main-content"} tabIndex={-1}><Routes>
         <Route path="/" element={<Navigate to="/bisection" replace />} />
-        <Route path="/reference" element={<ReferencePage />} />
+        <Route path="/reference" element={<Suspense fallback={<LoadingPanel label="Загрузка справочника" variant="reference" />}><ReferencePage /></Suspense>} />
         <Route path="/history" element={<HistoryPage status={history.status} entries={history.entries} hasMore={history.hasMore} onLoadMore={history.loadMore} onRefresh={history.refresh} readError={history.readError} onRemove={history.remove} onClear={history.clear} onRestore={restore} error={history.error} />} />
         {(['derivative', 'partial', 'plot'] as const).map(mode => <Route key={mode} path={'/' + mode} element={<NumericalPage key={mode} mode={mode} />} />)}
         {equationLinks.map(({ id }) => <Route key={id} path={'/' + id} element={
-          <Suspense fallback={<p role="status">Загрузка метода…</p>}><EquationPage mode={id} /></Suspense>
+          <Suspense fallback={<LoadingPanel label="Загрузка метода" />}><EquationPage mode={id} /></Suspense>
         } />)}
         <Route path="/:calculatorId" element={<CalculatorRoute />} />
         <Route path="*" element={<Navigate to="/area" replace />} />
