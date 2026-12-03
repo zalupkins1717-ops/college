@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Численные методы: решение f(x)=0 (Scientific)</title>
+<script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+<style>
+:root{
+  --bg: #f4f6f9;
+  --panel: #ffffff;
+  --text: #1e293b;
+  --muted: #64748b;
+  --border: #e2e8f0;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --purple: #8b5cf6;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);
+     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+     font-size:14px;line-height:1.5;}
+.app{display:flex;height:100vh;overflow:hidden;}
+
+/* ---------- Панель управления ---------- */
+.panel{width:380px;flex:0 0 380px;overflow-y:auto;background:var(--panel);
+       border-right:1px solid var(--border);padding:20px 20px 60px;}
+.panel h1{font-size:18px;margin:0 0 20px;font-weight:600;color:var(--text);}
+.panel h1 span{color:var(--primary);}
+label{display:block;font-size:13px;font-weight:500;color:var(--muted);margin:14px 0 6px;}
+input{width:100%;padding:8px 12px;border-radius:6px;border:1px solid var(--border);
+      background:var(--bg);color:var(--text);font:13px/1.4 ui-monospace, Consolas, monospace;
+      outline:none;transition:border-color .15s;}
+input:focus{border-color:var(--primary);}
+.row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;}
+.btns{display:flex;flex-direction:column;gap:10px;margin-top:20px;}
+button{cursor:pointer;border:1px solid var(--border);background:var(--panel);
+       color:var(--text);padding:10px 14px;border-radius:6px;font-size:14px;font-weight:500;
+       transition:all .15s;display:flex;justify-content:center;align-items:center;}
+button:hover{background:var(--bg);border-color:#cbd5e1;}
+button.primary{background:var(--primary);border-color:var(--primary);color:#fff;}
+button.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);}
+button.ghost{background:transparent;}
+button.small{padding:4px 10px;font-size:13px;}
+
+/* ---------- Основная область ---------- */
+main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--panel);}
+.toolbar{display:flex;align-items:center;gap:8px;padding:10px 16px;
+         border-bottom:1px solid var(--border);background:var(--panel);}
+.toolbar #title{font-weight:600;font-size:15px;margin-right:auto;color:var(--text);}
+.canvasWrap{flex:1;min-height:300px;position:relative;background:#fff;overflow:hidden;}
+
+#view2d, #view3d { position: absolute; top:0; left:0; width:100%; height:100%; }
+canvas{width:100%;height:100%;display:block;cursor:crosshair;}
+
+/* HUD */
+#hud {
+  position: absolute; top: 16px; left: 16px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 18px;
+  font: 13px ui-monospace, Consolas, monospace;
+  color: var(--text);
+  pointer-events: none;
+  box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+  display: none;
+  max-width: 320px;
+}
+#hud .title { color: var(--primary); font-weight: bold; margin-bottom: 8px; display: block; font-size:14px; border-bottom:1px solid var(--border); padding-bottom:6px; }
+#hud .row { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 4px; }
+#hud .val { color: #334155; font-weight: 600; }
+#hud .val.green { color: var(--success); }
+#hud .val.purple { color: var(--purple); }
+#hud .val.orange { color: var(--warning); }
+
+/* ---------- Ползунок ---------- */
+.stepper{display:flex;align-items:center;gap:12px;padding:10px 16px;
+         border-top:1px solid var(--border);background:var(--panel);}
+.stepper input[type=range]{flex:1;padding:0;accent-color:var(--primary);cursor:pointer;}
+.stepper #stepLabel{font:13px ui-monospace,Consolas,monospace;color:var(--muted);min-width:160px;text-align:right;}
+
+/* ---------- Отчеты ---------- */
+#report{overflow:auto;max-height:35vh;padding:20px 24px;border-top:1px solid var(--border);
+        background:var(--bg);}
+#report h2{font-size:18px;margin:0 0 14px;color:var(--text);font-weight:600;}
+.note{background:#fff;border-left:4px solid var(--primary);padding:12px 16px;
+      border-radius:4px;font-size:13.5px;color:#334155;margin-bottom:16px;border-top:1px solid var(--border);
+      border-right:1px solid var(--border);border-bottom:1px solid var(--border);line-height:1.6;}
+
+table{width:100%;border-collapse:collapse;font:13px ui-monospace,Consolas,monospace;
+      margin-bottom:16px;background:#fff;border:1px solid var(--border);}
+th,td{padding:8px 12px;text-align:right;border-bottom:1px solid var(--border);}
+th{color:var(--muted);font-weight:600;background:var(--bg);position:sticky;top:0;border-top:none;}
+td:first-child,th:first-child{text-align:center;color:var(--muted);}
+td.hi{color:var(--primary);font-weight:600;}
+tr.hl{background:#f0f7ff!important;}
+
+.pos{color:#0284c7;}.neg{color:#dc2626;}
+
+.result{margin-top:16px;padding:14px 18px;border-radius:6px;
+        background:#ecfdf5;border:1px solid #a7f3d0;font-size:14px;}
+.result b{color:var(--success);font-size:16px;}
+.err{background:#fef2f2;border:1px solid #fecaca;color:var(--danger);
+     padding:14px 18px;border-radius:6px;margin-bottom:16px;font-weight:500;}
+
+.scanTable{max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:6px;margin-bottom:12px;}
+.bracket{display:inline-block;margin:4px 8px 4px 0;padding:6px 12px;border-radius:6px;
+         background:#fff;border:1px solid var(--border);cursor:pointer;
+         font:13px ui-monospace,Consolas,monospace;color:var(--text);transition:all .15s;}
+.bracket:hover{background:#f0f7ff;border-color:var(--primary);color:var(--primary);}
+
+.view-toggle { display:flex; gap:4px; background:var(--bg); padding:4px; border-radius:6px; border:1px solid var(--border); }
+.view-toggle button { padding:6px 12px; border:none; background:transparent; border-radius:4px; font-size:13px; }
+.view-toggle button.active { background:#fff; box-shadow: 0 1px 3px rgba(0,0,0,0.1); font-weight:600; color:var(--primary); }
+
+@media(max-width:900px){
+  .app{flex-direction:column;height:auto;overflow:visible;}
+  .panel{width:100%;flex:none;border-right:none;border-bottom:1px solid var(--border);}
+  .canvasWrap{height:450px;flex:none;}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <aside class="panel">
+    <h1>Численные методы <span>•</span> f(x)=0</h1>
+    <label>Функция f(x)</label>
+    <input id="fx" value="x^3 - 2*x - 5" spellcheck="false">
+    <label>Производная f ′(x)</label>
+    <input id="dfx" value="" placeholder="например: 3*x^2 - 2" spellcheck="false">
+    <div class="row">
+      <div><label>a</label><input id="a" value="1"></div>
+      <div><label>b</label><input id="b" value="3"></div>
+      <div><label>x₀ (Ньютон)</label><input id="x0" value="2"></div>
+    </div>
+    <div class="row">
+      <div><label>Точность ε</label><input id="eps" value="0.0001"></div>
+      <div><label>Шаг h</label><input id="h" value="0.5"></div>
+      <div><label>Итераций</label><input id="maxit" value="100"></div>
+    </div>
+    <div class="btns">
+      <button id="btnScan" class="ghost">Отделить корни</button>
+      <button id="btnBisect" class="primary">1. Половинное деление</button>
+      <button id="btnChord"  class="primary">2. Метод хорд</button>
+      <button id="btnNewton" class="primary">3. Метод Ньютона</button>
+    </div>
+    <div id="scanOut"></div>
+  </aside>
+
+  <main>
+    <div class="toolbar">
+      <span id="title">График функции</span>
+      <div class="view-toggle">
+        <button id="btn2d" class="active">2D</button>
+        <button id="btn3d">3D (Объем)</button>
+      </div>
+      <button class="ghost small" id="btnZoomIn">+</button>
+      <button class="ghost small" id="btnZoomOut">−</button>
+      <button class="ghost small" id="btnFit">Показать всё</button>
+    </div>
+
+    <div class="canvasWrap">
+      <div id="view2d"><canvas id="plot"></canvas></div>
+      <div id="view3d" style="display:none;"></div>
+      <div id="hud"></div>
+    </div>
+
+    <div class="stepper">
+      <button class="small" id="prev">◀</button>
+      <input type="range" id="slider" min="0" max="0" value="0">
+      <button class="small" id="next">▶</button>
+      <span id="stepLabel">—</span>
+    </div>
+
+    <div id="report"></div>
+  </main>
+</div>
+
+<script>
+/* ==================================================================
+   0. БАЗОВЫЕ ФУНКЦИИ
+   ================================================================== */
+const $ = id => document.getElementById(id);
+
+function makeFn(src){
+  const s = 'with(Math){ return (' + src.replace(/\^/g,'**') + '); }';
+  const fn = new Function('x', s);
+  fn(1);
+  return fn;
+}
+
+let f  = x => x*x*x - 2*x - 5;
+let df = null;
+
+function fval(x){
+  try{ const v = f(x); return (typeof v === 'number' && isFinite(v)) ? v : NaN; }
+  catch(e){ return NaN; }
+}
+function dval(x){
+  if (df){ try{ const v = df(x); return (typeof v==='number'&&isFinite(v))?v:NaN; }catch(e){ return NaN; } }
+  const h = 1e-6 * Math.max(1, Math.abs(x));
+  return (fval(x + h) - fval(x - h)) / (2*h);
+}
+
+function fmt(v, d=6){
+  if (v === null || v === undefined || typeof v !== 'number' || !isFinite(v)) return '—';
+  if (v !== 0 && (Math.abs(v) < 1e-3 || Math.abs(v) >= 1e5)) return v.toExponential(3);
+  return v.toFixed(d);
+}
+const cls = v => v > 0 ? 'pos' : (v < 0 ? 'neg' : '');
+
+/* ==================================================================
+   1. ВВОД
+   ================================================================== */
+function num(id, name){
+  const raw = $(id).value.trim().replace(',', '.');
+  const v = parseFloat(raw);
+  if (!isFinite(v)) throw new Error(`Поле «${name}» заполнено неверно`);
+  return v;
+}
+
+function readInputs(){
+  const src = $('fx').value.trim();
+  if (!src) throw new Error('Введите функцию f(x)');
+  f = makeFn(src);
+  const dsrc = $('dfx').value.trim();
+  df = dsrc ? makeFn(dsrc) : null;
+
+  const a = num('a','a'), b = num('b','b');
+  const eps = num('eps','Точность ε');
+  const h = num('h','Шаг h');
+  const maxit = Math.max(1, Math.min(5000, Math.round(num('maxit','Итераций'))));
+  const x0raw = $('x0').value.trim().replace(',', '.');
+  const x0 = x0raw === '' ? (a + b)/2 : parseFloat(x0raw);
+  if (!isFinite(x0)) throw new Error('Поле «x₀» заполнено неверно');
+  if (!(eps > 0)) throw new Error('Точность ε должна быть > 0');
+  return {a, b, x0, eps, h, maxit};
+}
+
+/* ==================================================================
+   2. МЕТОДЫ
+   ================================================================== */
+function runBisect(a, b, eps, maxit){
+  if (a > b) [a, b] = [b, a];
+  let fa = fval(a), fb = fval(b);
+  if (isNaN(fa) || isNaN(fb)) throw new Error('f(a) или f(b) не определено');
+  if (fa * fb > 0) throw new Error('f(a) и f(b) одного знака. Метод не найдет корень.');
+
+  const steps = [];
+  for (let k = 0; k < maxit; k++){
+    const c = (a + b) / 2, fc = fval(c);
+    steps.push({type:'bisect', k:k+1, a, b, c, fa, fb, fc, half:(b-a)/2});
+    if (fc === 0 || (b - a)/2 < eps) break;
+    if (fa * fc < 0){ b = c; fb = fc; } else { a = c; fa = fc; }
+  }
+  return steps;
+}
+
+function runChord(a, b, eps, maxit){
+  if (a > b) [a, b] = [b, a];
+  let fa = fval(a), fb = fval(b);
+  if (isNaN(fa) || isNaN(fb)) throw new Error('f(a) или f(b) не определено');
+  if (fa * fb > 0) throw new Error('f(a) и f(b) одного знака. Метод хорд не найдет корень.');
+
+  const steps = [];
+  let prevX = null;
+  for (let k = 0; k < maxit; k++){
+    const den = fb - fa;
+    if (Math.abs(den) < 1e-15) throw new Error('f(a) ≈ f(b): хорда параллельна оси');
+    const x  = a - fa * (b - a) / den;
+    const fx = fval(x);
+    const err = (prevX === null) ? (b - a)/2 : Math.abs(x - prevX);
+    steps.push({type:'chord', k:k+1, a, b, fa, fb, x, fx, err});
+    if (Math.abs(fx) < 1e-15 || err < eps) break;
+    if (fa * fx < 0){ b = x; fb = fx; } else { a = x; fa = fx; }
+    prevX = x;
+  }
+  return steps;
+}
+
+function runNewton(x0, eps, maxit){
+  const steps = [];
+  let x = x0;
+  for (let k = 0; k < maxit; k++){
+    const fx = fval(x);
+    const d  = dval(x);
+    if (!isFinite(fx)) throw new Error(`f(x) не определено в x = ${x}`);
+    if (!isFinite(d) || Math.abs(d) < 1e-14)
+      throw new Error(`f ′(x) ≈ 0 в x = ${fmt(x,6)} — метод неприменим`);
+    const x1  = x - fx / d;
+    const err = Math.abs(x1 - x);
+    if (!isFinite(x1) || Math.abs(x1) > 1e10) throw new Error('Метод Ньютона расходится. Смените x₀.');
+    steps.push({type:'newton', k:k+1, xn:x, x1, fx, dfx:d, err});
+    if (err < eps || Math.abs(fval(x1)) < 1e-15) break;
+    x = x1;
+  }
+  return steps;
+}
+
+/* ==================================================================
+   3. ОТЧЕТЫ (таблицы)
+   ================================================================== */
+function reportBisect(steps, eps){
+  const last = steps[steps.length-1];
+  let h = `<h2>1. Метод половинного деления</h2><div class="note"><b>Формула:</b> c = (a + b) / 2</div>`;
+  h += `<table><thead><tr><th>k</th><th>a</th><th>b</th><th>c = (a+b)/2</th><th>f(a)</th><th>f(c)</th><th>(b−a)/2</th></tr></thead><tbody>`;
+  steps.forEach((s,i)=>{
+    h += `<tr id="row-${i}"><td>${s.k}</td><td>${fmt(s.a)}</td><td>${fmt(s.b)}</td>
+      <td class="hi">${fmt(s.c)}</td><td class="${cls(s.fa)}">${fmt(s.fa)}</td>
+      <td class="${cls(s.fc)}">${fmt(s.fc)}</td><td>${fmt(s.half)}</td></tr>`;
+  });
+  h += `</tbody></table><div class="result">Корень: x ≈ <b>${fmt(last.c,8)}</b> | итераций: ${steps.length}</div>`;
+  return h;
+}
+function reportChord(steps, eps){
+  const last = steps[steps.length-1];
+  let h = `<h2>2. Метод хорд</h2><div class="note"><b>Формула:</b> x = a − f(a)·(b − a)/(f(b) − f(a))</div>`;
+  h += `<table><thead><tr><th>k</th><th>a</th><th>b</th><th>f(a)</th><th>f(b)</th><th>x (OX)</th><th>f(x)</th><th>|xₖ − xₖ₋₁|</th></tr></thead><tbody>`;
+  steps.forEach((s,i)=>{
+    h += `<tr id="row-${i}"><td>${s.k}</td><td>${fmt(s.a)}</td><td>${fmt(s.b)}</td>
+      <td class="${cls(s.fa)}">${fmt(s.fa)}</td><td class="${cls(s.fb)}">${fmt(s.fb)}</td>
+      <td class="hi">${fmt(s.x)}</td><td class="${cls(s.fx)}">${fmt(s.fx)}</td><td>${fmt(s.err)}</td></tr>`;
+  });
+  h += `</tbody></table><div class="result">Корень: x ≈ <b>${fmt(last.x,8)}</b> | итераций: ${steps.length}</div>`;
+  return h;
+}
+function reportNewton(steps, eps){
+  const last = steps[steps.length-1];
+  let h = `<h2>3. Метод касательных (Ньютона)</h2><div class="note"><b>Формула:</b> xₙ₊₁ = xₙ − f(xₙ)/f ′(xₙ)</div>`;
+  h += `<table><thead><tr><th>n</th><th>xₙ</th><th>f(xₙ)</th><th>f ′(xₙ)</th><th>xₙ₊₁</th><th>|Δx|</th></tr></thead><tbody>`;
+  steps.forEach((s,i)=>{
+    h += `<tr id="row-${i}"><td>${s.k}</td><td>${fmt(s.xn)}</td><td class="${cls(s.fx)}">${fmt(s.fx)}</td>
+      <td>${fmt(s.dfx)}</td><td class="hi">${fmt(s.x1)}</td><td>${fmt(s.err)}</td></tr>`;
+  });
+  h += `</tbody></table><div class="result">Корень: x ≈ <b>${fmt(last.x1,8)}</b> | итераций: ${steps.length}</div>`;
+  return h;
+}
+
+/* ==================================================================
+   4. 2D ГРАФИКА (МАКСИМАЛЬНО ПОДРОБНАЯ)
+   ================================================================== */
+const canvas = $('plot');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0;
+let view = {xmin:-6, xmax:6, ymin:-10, ymax:10};
+let state = {steps:[], cur:0, type:null, root:null};
+let currentViewMode = '2d';
+
+const x2px = x => (x - view.xmin) / (view.xmax - view.xmin) * W;
+const y2px = y => H - (y - view.ymin) / (view.ymax - view.ymin) * H;
+const px2x = p => view.xmin + p / W * (view.xmax - view.xmin);
+const px2y = p => view.ymin + (1 - p / H) * (view.ymax - view.ymin);
+
+function resize(){
+  const r = canvas.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  W = Math.max(1, r.width); H = Math.max(1, r.height);
+  canvas.width  = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw2d();
+}
+window.addEventListener('resize', () => { if(currentViewMode==='2d') resize(); });
+
+function niceStep(range){
+  const raw = range / 10;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const m = raw / p;
+  let s = 10;
+  if (m < 1.5) s = 1; else if (m < 3.5) s = 2; else if (m < 7.5) s = 5;
+  return s * p;
+}
+
+// Сетка
+function drawGrid2d(){
+  const sx = niceStep(view.xmax - view.xmin);
+  const sy = niceStep(view.ymax - view.ymin);
+  ctx.lineWidth = 1; ctx.strokeStyle = '#e2e8f0';
+  ctx.beginPath();
+  for (let i = Math.ceil(view.xmin/sx); i*sx <= view.xmax; i++){
+    const px = Math.round(x2px(i*sx)) + .5;
+    ctx.moveTo(px, 0); ctx.lineTo(px, H);
+  }
+  for (let i = Math.ceil(view.ymin/sy); i*sy <= view.ymax; i++){
+    const py = Math.round(y2px(i*sy)) + .5;
+    ctx.moveTo(0, py); ctx.lineTo(W, py);
+  }
+  ctx.stroke();
+  return {sx, sy};
+}
+
+// Оси и подписи к ним
+function drawAxes2d(sx, sy){
+  const y0 = y2px(0), x0 = x2px(0);
+  ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.5;
+  if (y0 > -1 && y0 < H + 1){ ctx.beginPath(); ctx.moveTo(0, y0); ctx.lineTo(W, y0); ctx.stroke(); }
+  if (x0 > -1 && x0 < W + 1){ ctx.beginPath(); ctx.moveTo(x0, 0); ctx.lineTo(x0, H); ctx.stroke(); }
+
+  // Буквы X и Y на осях
+  ctx.font = 'bold 14px -apple-system, sans-serif';
+  ctx.fillStyle = '#475569';
+  if (x0 > 10 && x0 < W - 10) { ctx.fillText('Y', x0 + 8, 20); }
+  if (y0 > 10 && y0 < H - 10) { ctx.fillText('X', W - 20, y0 - 8); }
+
+  ctx.font = '12px ui-monospace, Consolas, monospace';
+  ctx.fillStyle = '#64748b';
+  const ly = Math.min(Math.max(y0, 16), H - 6);
+  const lx = Math.min(Math.max(x0, 30), W - 10);
+
+  for (let i = Math.ceil(view.xmin/sx); i*sx <= view.xmax; i++){
+    const v = i*sx;
+    if (Math.abs(v) < sx*1e-6) continue;
+    const px = x2px(v);
+    if (px < 20 || px > W - 20) continue;
+    ctx.textAlign = 'center'; ctx.fillText(+v.toFixed(6), px, ly - 8);
+  }
+  for (let i = Math.ceil(view.ymin/sy); i*sy <= view.ymax; i++){
+    const v = i*sy;
+    if (Math.abs(v) < sy*1e-6) continue;
+    const py = y2px(v);
+    if (py < 16 || py > H - 6) continue;
+    ctx.textAlign = 'right'; ctx.fillText(+v.toFixed(6), lx - 8, py + 4);
+  }
+}
+
+// Сама функция
+function drawFunction2d(){
+  if (W < 2) return;
+  ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  let started = false;
+  for (let px = 0; px <= W; px++){
+    const x = px2x(px), y = fval(x);
+    if (isNaN(y)){ started = false; continue; }
+    const py = y2px(y);
+    if (!isFinite(py) || py < -1e5 || py > 1e5){ started = false; continue; }
+    if (!started){ ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
+// Универсальная функция для рисования красивых подписей с фоном
+function drawLabel(text, x, y, color, offsetX=10, offsetY=-10) {
+  const px = x2px(x), py = y2px(y);
+  if (px < -100 || px > W + 100 || py < -100 || py > H + 100) return; // не рисуем за экраном
+  
+  ctx.font = '11px ui-monospace, Consolas, monospace';
+  const metrics = ctx.measureText(text);
+  const w = metrics.width + 8;
+  const h = 18;
+  
+  let bx = px + offsetX;
+  let by = py + offsetY - h;
+  
+  // Защита от вылезания за края
+  if (bx < 0) bx = px + 10;
+  if (bx + w > W) bx = px - w - 10;
+  if (by < 0) by = py + 10;
+  if (by + h > H) by = py - h - 10;
+
+  // Подложка
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, w, h, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Текст
+  ctx.fillStyle = '#1e293b';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, bx + 4, by + h/2 + 1);
+}
+
+// Линия с подписью (для хорд и касательных)
+function drawLineWithLabel(x0, y0, m, color, labelText) {
+  if (!isFinite(m)) return;
+  const xL = px2x(-50), xR = px2x(W + 50);
+  const yL = y0 + m*(xL - x0), yR = y0 + m*(xR - x0);
+  if (!isFinite(yL) || !isFinite(yR)) return;
+  
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash([6,4]);
+  ctx.beginPath(); ctx.moveTo(x2px(xL), y2px(yL)); ctx.lineTo(x2px(xR), y2px(yR)); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Подпись линии посередине (упрощенно)
+  if (labelText) {
+    const midX = x0 + (px2x(W/2) - x0) * 0.6;
+    const midY = y0 + m*(midX - x0);
+    if (midY > view.ymin && midY < view.ymax) {
+        drawLabel(labelText, midX, midY, color, 0, -15);
+    }
+  }
+}
+
+function dot2d(x, y, color, r=5){
+  const px = x2px(x), py = y2px(y);
+  if (!isFinite(px) || !isFinite(py) || px < -60 || px > W+60 || py < -60 || py > H+60) return;
+  ctx.beginPath(); ctx.arc(px, py, r, 0, 7);
+  ctx.fillStyle = color; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+}
+
+function drawStep2d(s, alpha){
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  if (s.type === 'bisect'){
+    const {a,b,c,fa,fb,fc} = s;
+    const xa = x2px(a), xb = x2px(b);
+    
+    // Фон интервала
+    ctx.fillStyle = 'rgba(37,99,235,0.05)';
+    ctx.fillRect(Math.min(xa,xb), 0, Math.abs(xb-xa), H);
+    
+    // Вертикали
+    ctx.strokeStyle = 'rgba(37,99,235,0.2)'; ctx.lineWidth = 1; ctx.setLineDash([4,4]);
+    [a,b,c].forEach(v=>{ const px = x2px(v); ctx.beginPath(); ctx.moveTo(px,0); ctx.lineTo(px,H); ctx.stroke(); });
+    ctx.setLineDash([]);
+
+    // Отрезок [a,b]
+    ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(xa, y2px(0)); ctx.lineTo(xb, y2px(0)); ctx.stroke();
+
+    // Точки
+    dot2d(a, fa, '#f59e0b'); dot2d(b, fb, '#f59e0b'); dot2d(c, fc, '#10b981', 6);
+    
+    // Подписи
+    if (alpha > 0.5) {
+      drawLabel(`a (${fmt(a,3)}; ${fmt(fa,3)})`, a, fa, '#f59e0b');
+      drawLabel(`b (${fmt(b,3)}; ${fmt(fb,3)})`, b, fb, '#f59e0b');
+      drawLabel(`c (${fmt(c,3)}; ${fmt(fc,3)})`, c, fc, '#10b981', 10, 20);
+      drawLabel(`c = ${fmt(c,4)}`, c, 0, '#10b981', 10, -10);
+    }
+  } 
+  else if (s.type === 'chord'){
+    const {a,b,fa,fb,x,fx} = s;
+    const m = (fb - fa) / (b - a);
+    
+    // Хорда
+    ctx.strokeStyle = '#8b5cf6'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(x2px(a), y2px(fa)); ctx.lineTo(x2px(b), y2px(fb)); ctx.stroke();
+    
+    // Продолжение
+    drawLineWithLabel(a, fa, m, 'rgba(139,92,246,0.4)', null);
+
+    // Вертикаль к OX
+    ctx.strokeStyle = '#10b981'; ctx.lineWidth = 1.5; ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.moveTo(x2px(x), y2px(fx)); ctx.lineTo(x2px(x), y2px(0)); ctx.stroke();
+    ctx.setLineDash([]);
+
+    dot2d(a, fa, '#f59e0b'); dot2d(b, fb, '#f59e0b'); dot2d(x, fx, '#10b981', 6);
+
+    if (alpha > 0.5) {
+      drawLabel(`A (${fmt(a,3)}; ${fmt(fa,3)})`, a, fa, '#f59e0b');
+      drawLabel(`B (${fmt(b,3)}; ${fmt(fb,3)})`, b, fb, '#f59e0b');
+      drawLabel(`x (${fmt(x,4)})`, x, fx, '#10b981', 10, 20);
+      // Уравнение хорды
+      const eq = `y = ${fmt(fa,2)} + ${fmt(m,2)}(x - ${fmt(a,2)})`;
+      drawLabel(eq, x, fx, '#8b5cf6', 0, 40);
+    }
+  } 
+  else if (s.type === 'newton'){
+    const {xn, x1, fx, dfx} = s;
+
+    // Касательная
+    drawLineWithLabel(xn, fx, dfx, 'rgba(245,158,11,0.8)', `касательная k = ${fmt(dfx,3)}`);
+
+    // Вертикали
+    ctx.strokeStyle = '#10b981'; ctx.lineWidth = 1.5; ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.moveTo(x2px(xn), y2px(fx)); ctx.lineTo(x2px(xn), y2px(0)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x2px(x1), y2px(0)); ctx.lineTo(x2px(x1), y2px(fval(x1))); ctx.stroke();
+    ctx.setLineDash([]);
+
+    dot2d(xn, fx, '#f59e0b', 6); dot2d(x1, 0, '#10b981', 6);
+
+    if (alpha > 0.5) {
+      drawLabel(`xₙ (${fmt(xn,4)}; ${fmt(fx,4)})`, xn, fx, '#f59e0b');
+      drawLabel(`xₙ₊₁ = ${fmt(x1,5)}`, x1, 0, '#10b981', 10, 20);
+    }
+  }
+  ctx.restore();
+}
+
+function draw2d(){
+  if (W < 2 || H < 2) return;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+  
+  const {sx, sy} = drawGrid2d();
+  drawAxes2d(sx, sy);
+  drawFunction2d();
+
+  // Отрисовка всех предыдущих шагов
+  for (let i = 0; i < state.cur; i++) drawStep2d(state.steps[i], 0.1);
+  // Текущий шаг
+  if (state.steps[state.cur]) drawStep2d(state.steps[state.cur], 1);
+
+  // Корень
+  if (state.root !== null && isFinite(state.root)){
+    const px = x2px(state.root);
+    ctx.strokeStyle = 'rgba(16,185,129,0.8)';
+    ctx.lineWidth = 2; ctx.setLineDash([8,6]);
+    ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#10b981'; ctx.beginPath(); ctx.arc(px, y2px(0), 7, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    drawLabel(`Корень = ${fmt(state.root,6)}`, state.root, 0, '#10b981', 10, -20);
+  }
+}
+
+// Полифилл для roundRect
+if (!CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+    if (w < 2 * r) r = w / 2;
+    if (h < 2 * r) r = h / 2;
+    this.beginPath(); this.moveTo(x+r, y);
+    this.arcTo(x+w, y, x+w, y+h, r); this.arcTo(x+w, y+h, x, y+h, r);
+    this.arcTo(x, y+h, x, y, r); this.arcTo(x, y, x+w, y, r);
+    this.closePath(); return this;
+  };
+}
+
+/* ==================================================================
+   5. 3D ГРАФИКА (Plotly) С ПОДПИСЯМИ
+   ================================================================== */
+function render3d() {
+  if (!state.steps.length) { Plotly.react('view3d', [], {}); return; }
+  
+  const traces = [];
+  const xVals = [], yVals = [], zVals = [];
+  const N = 200;
+  for (let i = 0; i <= N; i++) {
+    const x = view.xmin + (view.xmax - view.xmin) * i / N;
+    const y = fval(x);
+    if (!isNaN(y) && Math.abs(y) < 1000) { xVals.push(x); yVals.push(0); zVals.push(y); }
+  }
+  traces.push({
+    type: 'scatter3d', mode: 'lines',
+    x: xVals, y: yVals, z: zVals,
+    line: { color: '#2563eb', width: 6 }, name: 'f(x)'
+  });
+
+  const maxSteps3d = Math.min(state.steps.length, 15);
+  
+  for (let i = 0; i < maxSteps3d; i++) {
+    const s = state.steps[i];
+    const k = i + 1;
+
+    if (s.type === 'bisect') {
+      traces.push({
+        type: 'scatter3d', mode: 'lines',
+        x: [s.a, s.b], y: [k, k], z: [s.fa, s.fb],
+        line: { color: '#f59e0b', width: 4 }, showlegend: false, hoverinfo: 'none'
+      });
+      traces.push({
+        type: 'scatter3d', mode: 'markers+text',
+        x: [s.a, s.b, s.c], y: [k, k, k], z: [s.fa, s.fb, s.fc],
+        marker: { size: 5, color: ['#f59e0b', '#f59e0b', '#10b981'] },
+        text: [`A`, `B`, `c=${fmt(s.c,3)}`], textposition: 'top center',
+        textfont: {size: 10, color: '#1e293b'},
+        showlegend: false, hoverinfo: 'x+z'
+      });
+    } else if (s.type === 'chord') {
+      traces.push({
+        type: 'scatter3d', mode: 'lines',
+        x: [s.a, s.b], y: [k, k], z: [s.fa, s.fb],
+        line: { color: '#8b5cf6', width: 4 }, showlegend: false, hoverinfo: 'none'
+      });
+      traces.push({
+        type: 'scatter3d', mode: 'markers+text',
+        x: [s.a, s.b, s.x], y: [k, k, k], z: [s.fa, s.fb, s.fx],
+        marker: { size: 5, color: ['#f59e0b', '#f59e0b', '#10b981'] },
+        text: [`A`, `B`, `x=${fmt(s.x,3)}`], textposition: 'top center',
+        textfont: {size: 10, color: '#1e293b'},
+        showlegend: false, hoverinfo: 'x+z'
+      });
+    } else if (s.type === 'newton') {
+      const dx = (view.xmax - view.xmin) * 0.15;
+      const xL = Math.max(view.xmin, s.xn - dx), xR = Math.min(view.xmax, s.xn + dx);
+      traces.push({
+        type: 'scatter3d', mode: 'lines',
+        x: [xL, xR], y: [k, k], z: [s.fx + s.dfx*(xL - s.xn), s.fx + s.dfx*(xR - s.xn)],
+        line: { color: '#f59e0b', width: 4 }, showlegend: false, hoverinfo: 'none'
+      });
+      traces.push({
+        type: 'scatter3d', mode: 'markers+text',
+        x: [s.xn, s.x1], y: [k, k], z: [s.fx, 0],
+        marker: { size: 5, color: ['#f59e0b', '#10b981'] },
+        text: [`xₙ=${fmt(s.xn,3)}`, `xₙ₊₁=${fmt(s.x1,3)}`], textposition: 'top center',
+        textfont: {size: 10, color: '#1e293b'},
+        showlegend: false, hoverinfo: 'x+z'
+      });
+    }
+  }
+
+  const layout = {
+    margin: { l: 0, r: 0, b: 0, t: 0 },
+    paper_bgcolor: '#ffffff', plot_bgcolor: '#ffffff',
+    scene: {
+      xaxis: { title: 'x', gridcolor: '#e2e8f0', zerolinecolor: '#94a3b8', showbackground: true, backgroundcolor: '#f8fafc' },
+      yaxis: { title: 'Итерация (k)', gridcolor: '#e2e8f0', zerolinecolor: '#94a3b8', showbackground: true, backgroundcolor: '#f8fafc', dtick: 1 },
+      zaxis: { title: 'f(x)', gridcolor: '#e2e8f0', zerolinecolor: '#94a3b8', showbackground: true, backgroundcolor: '#f8fafc' },
+      camera: { eye: { x: 1.5, y: -1.5, z: 0.8 } },
+      aspectratio: { x: 1, y: 1.2, z: 0.8 }
+    },
+    showlegend: false
+  };
+
+  Plotly.react('view3d', traces, layout, { responsive: true, displayModeBar: false });
+}
+
+/* ==================================================================
+   6. HUD (Панель с подробностями)
+   ================================================================== */
+function updateHud() {
+  const s = state.steps[state.cur];
+  const hud = $('hud');
+  if (!s) { hud.style.display = 'none'; return; }
+  
+  hud.style.display = 'block';
+  let html = '';
+  
+  if (s.type === 'bisect') {
+    html = `<div class="title">Метод половинного деления (k = ${s.k})</div>
+            <div class="row"><span>Границы:</span> <span class="val">[${fmt(s.a,5)}; ${fmt(s.b,5)}]</span></div>
+            <div class="row"><span>f(a) =</span> <span class="val orange">${fmt(s.fa,5)}</span></div>
+            <div class="row"><span>f(b) =</span> <span class="val orange">${fmt(s.fb,5)}</span></div>
+            <div class="row"><span>Середина c =</span> <span class="val green">${fmt(s.c,6)}</span></div>
+            <div class="row"><span>f(c) =</span> <span class="val">${fmt(s.fc,5)}</span></div>
+            <div class="row"><span>Погрешность (b-a)/2:</span> <span class="val">${fmt(s.half,5)}</span></div>`;
+  } else if (s.type === 'chord') {
+    const m = (s.fb - s.fa) / (s.b - s.a);
+    html = `<div class="title">Метод хорд (k = ${s.k})</div>
+            <div class="row"><span>f(a) =</span> <span class="val orange">${fmt(s.fa,5)}</span></div>
+            <div class="row"><span>f(b) =</span> <span class="val orange">${fmt(s.fb,5)}</span></div>
+            <div class="row"><span>Угловой коэф. хорды:</span> <span class="val purple">${fmt(m,4)}</span></div>
+            <div class="row"><span>Новая точка x =</span> <span class="val green">${fmt(s.x,6)}</span></div>
+            <div class="row"><span>f(x) =</span> <span class="val">${fmt(s.fx,5)}</span></div>
+            <div class="row"><span>Погрешность |Δx|:</span> <span class="val">${fmt(s.err,5)}</span></div>`;
+  } else {
+    html = `<div class="title">Метод Ньютона (n = ${s.k})</div>
+            <div class="row"><span>Текущая xₙ =</span> <span class="val">${fmt(s.xn,6)}</span></div>
+            <div class="row"><span>f(xₙ) =</span> <span class="val orange">${fmt(s.fx,5)}</span></div>
+            <div class="row"><span>f ′(xₙ) =</span> <span class="val purple">${fmt(s.dfx,5)}</span></div>
+            <div class="row"><span>Следующая xₙ₊₁ =</span> <span class="val green">${fmt(s.x1,6)}</span></div>
+            <div class="row"><span>Погрешность |Δx|:</span> <span class="val">${fmt(s.err,5)}</span></div>`;
+  }
+  hud.innerHTML = html;
+}
+
+function highlightRow(i){
+  document.querySelectorAll('tr.hl').forEach(el => el.classList.remove('hl'));
+  const row = document.getElementById('row-' + i);
+  if (row){ row.classList.add('hl'); try { row.scrollIntoView({block:'nearest'}); } catch(e){} }
+}
+
+function setStep(i){
+  if (!state.steps.length) return;
+  state.cur = Math.max(0, Math.min(state.steps.length - 1, i));
+  $('slider').value = state.cur;
+  $('stepLabel').textContent = `Итерация ${state.cur + 1} из ${state.steps.length}`;
+  highlightRow(state.cur);
+  updateHud();
+  if (currentViewMode === '2d') draw2d();
+}
+
+/* ==================================================================
+   7. ЗУМ И ПАНОРАМИРОВАНИЕ
+   ================================================================== */
+function zoomBy(k){
+  const cx = (view.xmin + view.xmax)/2, cy = (view.ymin + view.ymax)/2;
+  const hw = (view.xmax - view.xmin)/2 * k, hh = (view.ymax - view.ymin)/2 * k;
+  view.xmin = cx - hw; view.xmax = cx + hw;
+  view.ymin = cy - hh; view.ymax = cy + hh;
+  if(currentViewMode === '2d') draw2d();
+}
+$('btnZoomIn').onclick  = () => zoomBy(1/1.4);
+$('btnZoomOut').onclick = () => zoomBy(1.4);
+$('btnFit').onclick     = () => { 
+  fitTo(parseFloat($('a').value)||-5, parseFloat($('b').value)||5); 
+  if(currentViewMode === '2d') draw2d(); else render3d();
+};
+
+canvas.addEventListener('wheel', e => {
+  if(currentViewMode !== '2d') return;
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const wx = px2x(mx), wy = px2y(my);
+  const k = e.deltaY > 0 ? 1.15 : 1/1.15;
+  view.xmin = wx + (view.xmin - wx) * k;
+  view.xmax = wx + (view.xmax - wx) * k;
+  view.ymin = wy + (view.ymin - wy) * k;
+  view.ymax = wy + (view.ymax - wy) * k;
+  draw2d();
+}, {passive:false});
+
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener('mousedown', e => { if(currentViewMode==='2d'){ dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.style.cursor='grabbing'; }});
+window.addEventListener('mouseup',   () => { dragging = false; canvas.style.cursor='crosshair'; });
+window.addEventListener('mousemove', e => {
+  if (!dragging || currentViewMode !== '2d') return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  const wx = dx / W * (view.xmax - view.xmin);
+  const wy = -dy / H * (view.ymax - view.ymin);
+  view.xmin -= wx; view.xmax -= wx;
+  view.ymin -= wy; view.ymax -= wy;
+  draw2d();
+});
+
+function autoY(){
+  const N = 400;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i <= N; i++){
+    const x = view.xmin + (view.xmax - view.xmin) * i / N;
+    const y = fval(x);
+    if (!isNaN(y) && Math.abs(y) < 1e9){ lo = Math.min(lo, y); hi = Math.max(hi, y); }
+  }
+  if (!isFinite(lo) || !isFinite(hi)){ lo = -10; hi = 10; }
+  lo = Math.min(lo, 0); hi = Math.max(hi, 0);
+  if (hi - lo < 1e-9){ lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.18;
+  view.ymin = lo - pad; view.ymax = hi + pad;
+}
+
+function fitTo(...pts){
+  let lo = Math.min(...pts), hi = Math.max(...pts);
+  if (!isFinite(lo) || !isFinite(hi) || hi - lo < 1e-9){ lo -= 2; hi += 2; }
+  const pad = (hi - lo) * 0.25;
+  view.xmin = lo - pad; view.xmax = hi + pad;
+  autoY();
+}
+
+/* ==================================================================
+   8. ОЧИСТКА И ПЕРЕКЛЮЧЕНИЕ
+   ================================================================== */
+['fx', 'dfx', 'a', 'b', 'x0', 'eps', 'h', 'maxit'].forEach(id => {
+  $(id).addEventListener('input', () => {
+    state = {steps:[], cur:0, type:null, root:null};
+    updateHud();
+    if (currentViewMode === '2d') draw2d(); else Plotly.react('view3d', [], {});
+    $('report').innerHTML = ''; 
+    $('title').textContent = 'График функции';
+    $('slider').max = 0; $('slider').value = 0;
+    $('stepLabel').textContent = '—';
+  });
+});
+
+$('btn2d').onclick = () => {
+  currentViewMode = '2d';
+  $('btn2d').classList.add('active'); $('btn3d').classList.remove('active');
+  $('view2d').style.display = 'block'; $('view3d').style.display = 'none';
+  resize(); updateHud();
+};
+$('btn3d').onclick = () => {
+  currentViewMode = '3d';
+  $('btn3d').classList.add('active'); $('btn2d').classList.remove('active');
+  $('view2d').style.display = 'none'; $('view3d').style.display = 'block';
+  $('hud').style.display = 'none'; render3d();
+};
+
+function showError(msg){
+  $('report').innerHTML = `<div class="err"><b>Ошибка:</b> ${msg}</div>`;
+}
+
+function runMethod(type){
+  try{
+    const inp = readInputs();
+    let steps, root, html, title, pts;
+
+    if (type === 'bisect'){
+      steps = runBisect(inp.a, inp.b, inp.eps, inp.maxit);
+      root  = steps[steps.length-1].c;
+      html  = reportBisect(steps, inp.eps);
+      title = '1. Метод половинного деления';
+      pts   = [inp.a, inp.b, root];
+    } else if (type === 'chord'){
+      steps = runChord(inp.a, inp.b, inp.eps, inp.maxit);
+      root  = steps[steps.length-1].x;
+      html  = reportChord(steps, inp.eps);
+      title = '2. Метод хорд';
+      pts   = [inp.a, inp.b, root];
+    } else {
+      steps = runNewton(inp.x0, inp.eps, inp.maxit);
+      root  = steps[steps.length-1].x1;
+      html  = reportNewton(steps, inp.eps);
+      title = '3. Метод касательных (Ньютона)';
+      pts   = [inp.x0, root];
+    }
+
+    state = {steps, cur: steps.length - 1, type, root};
+
+    $('report').innerHTML = html;
+    $('title').textContent = title;
+    $('slider').max = Math.max(0, steps.length - 1);
+    $('slider').value = state.cur;
+    $('stepLabel').textContent = `Итерация ${state.cur + 1} из ${steps.length}`;
+
+    fitTo(...pts);
+    highlightRow(state.cur);
+    updateHud();
+
+    if (currentViewMode === '2d') draw2d(); else render3d();
+  } catch(e){
+    showError(e.message);
+    state = {steps:[], cur:0, type:null, root:null};
+    updateHud();
+    if (currentViewMode === '2d') draw2d(); else Plotly.react('view3d', [], {});
+  }
+}
+
+$('btnBisect').onclick = () => runMethod('bisect');
+$('btnChord').onclick  = () => runMethod('chord');
+$('btnNewton').onclick = () => runMethod('newton');
+
+$('slider').addEventListener('input', e => setStep(+e.target.value));
+$('prev').onclick = () => setStep(state.cur - 1);
+$('next').onclick = () => setStep(state.cur + 1);
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft')  { setStep(state.cur - 1); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { setStep(state.cur + 1); e.preventDefault(); }
+});
+
+$('btnScan').onclick = () => {
+  try{
+    const inp = readInputs();
+    let a = inp.a, b = inp.b, h = inp.h;
+    if (a > b) [a, b] = [b, a];
+    if (!(h > 0)) throw new Error('Шаг h должен быть положительным');
+    const n = Math.floor((b - a) / h + 1e-9);
+    if (n > 4000) throw new Error('Слишком много точек — увеличьте шаг h');
+
+    const rows = [];
+    for (let i = 0; i <= n; i++){
+      const x = Math.min(a + i*h, b);
+      rows.push({x, y: fval(x)});
+    }
+    const brackets = [];
+    for (let i = 1; i < rows.length; i++){
+      const p = rows[i-1], q = rows[i];
+      if (isNaN(p.y) || isNaN(q.y)) continue;
+      if (p.y === 0) brackets.push([p.x, p.x]);
+      else if (p.y * q.y < 0) brackets.push([p.x, q.x]);
+    }
+
+    let html = `<h3>Табуляция на [${fmt(a,4)}; ${fmt(b,4)}]</h3>`;
+    html += `<div class="scanTable"><table><thead><tr><th>x</th><th>f(x)</th><th>±</th></tr></thead><tbody>`;
+    for (let i = 0; i < rows.length; i++){
+      const r = rows[i];
+      html += `<tr><td>${fmt(r.x,4)}</td><td class="${cls(r.y)}">${fmt(r.y,6)}</td>
+               <td>${isNaN(r.y)?'—':(r.y>0?'+':(r.y<0?'−':'0'))}</td></tr>`;
+    }
+    html += `</tbody></table></div>`;
+
+    if (brackets.length){
+      html += `<h3>Интервалы (нажмите для выбора)</h3>`;
+      brackets.forEach(([x1,x2]) => {
+        html += `<span class="bracket" data-a="${x1}" data-b="${x2}">[${fmt(x1,4)} ; ${fmt(x2,4)}]</span>`;
+      });
+    } else {
+      html += `<p class="note">Смены знака не обнаружено. Уменьшите шаг h или измените отрезок.</p>`;
+    }
+
+    $('scanOut').innerHTML = html;
+    $('scanOut').querySelectorAll('.bracket').forEach(el => {
+      el.onclick = () => {
+        $('a').value  = (+el.dataset.a).toFixed(6);
+        $('b').value  = (+el.dataset.b).toFixed(6);
+        $('x0').value = (((+el.dataset.a) + (+el.dataset.b))/2).toFixed(6);
+        state = {steps:[], cur:0, type:null, root:null};
+        updateHud(); $('report').innerHTML = ''; $('title').textContent = 'График функции';
+        fitTo(+el.dataset.a, +el.dataset.b);
+        if(currentViewMode === '2d') draw2d(); else render3d();
+      };
+    });
+
+  } catch(e){
+    $('scanOut').innerHTML = `<div class="err"><b>Ошибка:</b> ${e.message}</div>`;
+  }
+};
+
+(function init(){
+  try{ f = makeFn($('fx').value); }catch(e){}
+  requestAnimationFrame(() => { resize(); fitTo(1, 3); draw2d(); });
+})();
+</script>
+</body>
+</html>
