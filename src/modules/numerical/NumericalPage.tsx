@@ -159,6 +159,10 @@ function NumericalWorkspace({ mode, restore }: { mode: NumericalMode; restore?: 
           {result && kind === 'example' && <span>Предпросмотр примера</span>}
           {result && kind === 'restored' && <span>Из истории</span>}
         </div>
+        {isPlot && <Link className="plot-studio-link" to="/bisection?view=3d" state={{ view: '3D', example: null,
+          draft: { expression: inputs.expression, a: inputs.min, b: inputs.max, x0: '' } }}>
+          Исследовать корни в 2D и 3D <ArrowRight size={14} aria-hidden="true" />
+        </Link>}
         <div aria-live="polite" aria-atomic="true">
           {error && <p className="inline-error">{error}</p>}
           {!error && !result && <p className="numerical-empty">
