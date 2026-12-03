@@ -1,41 +1,59 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, Check } from 'lucide-react';
+import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom';
+import { ArrowDown, ArrowRight, Box, ChartNoAxesCombined, Check, ChevronLeft, ChevronRight, Pause, Play, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { NumericField } from '../../shared/ui/NumericField';
 import type { HistoryEntry } from '../../shared/history/database';
 import { historyRepository } from '../../shared/history/repository';
-import { equationTitles } from './solve';
+import { equationTitles, solveEquation } from './solve';
 import type { EquationMode, EquationResult } from './solve';
 import IterationReport, { displayNumber } from './IterationReport';
 import BracketPicker from './BracketPicker';
+import EquationScene2D from './EquationScene2D';
 import '../numerical/numerical.css';
 import './equations.css';
 
+const EquationScene3D = lazy(() => import('./EquationScene3D'));
 type Inputs = Record<string, string>;
+type View = '2D' | '3D';
+interface Navigation { restore?: HistoryEntry; draft?: Inputs; view?: View; example?: number | null }
 const examples = [
-  { expression: 'x^3 - 2*x - 5', a: '1', b: '3', x0: '2' },
-  { expression: 'x^2 - 2', a: '1', b: '2', x0: '1.5' },
-  { expression: 'cos(x) - x', a: '0', b: '1', x0: '0.5' },
+  { title: 'Кубическое уравнение', expression: 'x^3 - 2*x - 5', a: '1', b: '3', x0: '2' },
+  { title: 'Квадратный корень из двух', expression: 'x^2 - 2', a: '1', b: '2', x0: '1.5' },
+  { title: 'Косинус и прямая', expression: 'cos(x) - x', a: '0', b: '1', x0: '0.5' },
 ];
+function exampleInputs(index: number): Inputs {
+  const { expression, a, b, x0 } = examples[index];
+  return { expression, a, b, x0, derivative: '', epsilon: '0.0001', maxIterations: '100' };
+}
+
+const modes: EquationMode[] = ['bisection', 'chord', 'newton'];
+const shortTitle = { bisection: 'Деление пополам', chord: 'Хорды', newton: 'Ньютон' };
 const methods = {
   bisection: {
-    description: 'Найдите корень последовательным делением отрезка пополам.',
+    description: 'Делите отрезок пополам и следите, какая половина сохраняет смену знака.',
     formula: 'c = (a + b) / 2',
-    hint: 'Для непрерывной функции выберите отрезок, на концах которого f(x) принимает значения разных знаков. На каждом шаге границы сближаются вдвое.',
   },
   chord: {
-    description: 'Найдите корень по точкам пересечения хорд с осью x.',
+    description: 'Соедините две точки кривой. Пересечение хорды с осью x даст следующее приближение.',
     formula: 'x = a − f(a) · (b − a) / (f(b) − f(a))',
-    hint: 'Хорда проходит через концы графика на выбранном отрезке. После каждого приближения остаётся часть отрезка, на которой сохраняется смена знака.',
   },
   newton: {
-    description: 'Приближайтесь к корню по касательным из начальной точки.',
+    description: 'Проведите касательную к кривой. Её пересечение с осью x задаёт следующую точку.',
     formula: 'xₙ₊₁ = xₙ − f(xₙ) / f′(xₙ)',
-    hint: 'Касательная к графику в текущей точке пересекает ось x в следующем приближении. Удачный выбор начальной точки ускоряет сходимость.',
   },
 };
 
+const metricNumber = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 4, useGrouping: false });
+const compactScientific = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 4, notation: 'scientific' });
+function compactMetric(n: number) {
+  return n !== 0 && (Math.abs(n) < .001 || Math.abs(n) >= 1e7) ? compactScientific.format(n) : metricNumber.format(n);
+}
+
+function prettyExpression(text: string) {
+  return text.replaceAll('**', '^').replace(/\^([23])(?![\d.])/g, (_, power: string) => power === '2' ? '²' : '³')
+    .replaceAll('*', '·').replaceAll('-', '−');
+}
 function isEquationResult(value: unknown): value is EquationResult {
   if (!value || typeof value !== 'object') return false;
   const r = value as Partial<EquationResult>;
@@ -44,31 +62,48 @@ function isEquationResult(value: unknown): value is EquationResult {
 
 export default function EquationPage({ mode }: { mode: EquationMode }) {
   const location = useLocation();
-  const restored = (location.state as { restore?: HistoryEntry } | null)?.restore;
-  return <Workspace key={location.key + mode} mode={mode} restore={restored?.calculatorId === mode ? restored : undefined} />;
+  const navigation = location.state as Navigation | null;
+  const restore = navigation?.restore;
+  return <Workspace key={mode + ':' + (restore?.id ?? 'draft')} mode={mode} navigation={navigation}
+    restore={restore?.calculatorId === mode ? restore : undefined} />;
 }
 
-function Workspace({ mode, restore }: { mode: EquationMode; restore?: HistoryEntry }) {
-  const [inputs, setInputs] = useState<Inputs>(() => ({
-    ...examples[0], derivative: '', epsilon: '0.0001', maxIterations: '100', ...restore?.inputs,
-  }));
+function Workspace({ mode, navigation, restore }: { mode: EquationMode; navigation: Navigation | null; restore?: HistoryEntry }) {
+  const [inputs, setInputs] = useState<Inputs>(() => ({ ...exampleInputs(0), ...navigation?.draft, ...restore?.inputs }));
+  const [example, setExample] = useState<number | null>(() => restore ? null : navigation?.draft ? navigation.example ?? null : 0);
+  const demo = useMemo(() => example === null ? undefined : solveEquation(mode, exampleInputs(example)), [mode, example]);
   const initial = isEquationResult(restore?.savedResult) ? restore.savedResult : undefined;
-  const [result, setResult] = useState<EquationResult | undefined>(initial);
+  const [savedResult, setSavedResult] = useState<EquationResult | undefined>(initial);
   const [entry, setEntry] = useState<HistoryEntry | undefined>(restore);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [search, setSearch] = useSearchParams();
+  const view: View = (search.get('view') ?? navigation?.view)?.toUpperCase() === '3D' ? '3D' : '2D';
+  function setView(next: View) {
+    if (next === view) return;
+    const updated = new URLSearchParams(search);
+    updated.set('view', next.toLowerCase());
+    setSearch(updated, { replace: true, state: navigation, preventScrollReset: true });
+  }
+  const [stepIndex, setStepIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [delay, setDelay] = useState(1100);
   const revision = useRef(0);
   const sending = useRef(false);
   const requestId = useRef<string | undefined>(undefined);
   const newton = mode === 'newton';
   const method = methods[mode];
+  const result = savedResult ?? demo;
+  const count = result?.steps.length ?? 0;
+  const last = Math.max(0, count - 1);
+  const step = Math.min(stepIndex, last);
 
   useEffect(() => {
     const version = revision.current;
     let active = true;
     if (restore && !initial) {
       historyRepository.get(restore.id).then(record => {
-        if (active && revision.current === version && isEquationResult(record.savedResult)) setResult(record.savedResult);
+        if (active && revision.current === version && isEquationResult(record.savedResult)) setSavedResult(record.savedResult);
       }).catch(() => {
         if (active && revision.current === version) setError('Не удалось загрузить шаги решения. Сохранённый итог приведён ниже.');
       });
@@ -76,13 +111,28 @@ function Workspace({ mode, restore }: { mode: EquationMode; restore?: HistoryEnt
     return () => { active = false; revision.current++; };
   }, [restore, initial]);
 
-  function update(change: Inputs) {
+  useEffect(() => {
+    if (!playing) return;
+    if (step >= last) { setPlaying(false); return; }
+    const timer = window.setTimeout(() => setStepIndex(step + 1), delay);
+    return () => window.clearTimeout(timer);
+  }, [playing, step, last, delay]);
+
+  function selectStep(index: number) {
+    setPlaying(false);
+    setStepIndex(Math.max(0, Math.min(index, last)));
+  }
+
+  function update(change: Inputs, preset: number | null = null) {
     revision.current++;
     sending.current = false;
     requestId.current = undefined;
     setInputs(current => ({ ...current, ...change }));
+    setExample(preset);
+    setPlaying(false);
+    setStepIndex(0);
     setPending(false);
-    setResult(undefined);
+    setSavedResult(undefined);
     setEntry(undefined);
     setError('');
   }
@@ -93,6 +143,7 @@ function Workspace({ mode, restore }: { mode: EquationMode; restore?: HistoryEnt
     const version = ++revision.current;
     sending.current = true;
     setPending(true);
+    setPlaying(false);
     setError('');
     try {
       requestId.current ??= crypto.randomUUID();
@@ -101,8 +152,9 @@ function Workspace({ mode, restore }: { mode: EquationMode; restore?: HistoryEnt
       else Object.assign(fields, { a: inputs.a, b: inputs.b });
       const response = await historyRepository.calculate<EquationResult>(mode, fields, requestId.current);
       if (revision.current !== version) return;
-      setResult(response.result);
+      setSavedResult(response.result);
       setEntry(response.entry);
+      setStepIndex(0);
     } catch (reason) {
       if (revision.current === version) setError(reason instanceof Error ? reason.message : 'Не удалось выполнить расчёт.');
     } finally {
@@ -112,54 +164,84 @@ function Workspace({ mode, restore }: { mode: EquationMode; restore?: HistoryEnt
 
   const field = (name: string, label: string) =>
     <NumericField name={name} label={label} value={inputs[name]} onChange={value => update({ [name]: value })} />;
-  return <>
-    <header className="page-heading"><div><h1>{equationTitles[mode]}</h1><p className="page-description">{method.description}</p></div></header>
-    <div className="numerical-layout">
-      <form className="panel numerical-form" onSubmit={submit}>
-        <h2>Исходные данные</h2>
-        <div className="numerical-fieldset">
-          <div className="numeric-field">
-            <label htmlFor="equation-function">Функция f(x)</label>
-            <div className="input-wrap"><input id="equation-function" className="numerical-expression" name="expression"
-              value={inputs.expression} onChange={e => update({ expression: e.target.value })} required spellCheck={false} autoComplete="off" maxLength={512} /></div>
+  const scene = { mode, inputs, result, stepIndex: step };
+  const sceneName = view === '2D' ? 'График функции' : 'Итерации в пространстве';
+  return <div className="equation-studio">
+    <header className="studio-intro">
+      <div><h1>{equationTitles[mode]}</h1><p>{method.description}</p></div>
+      <button className="studio-jump" type="button" onClick={() => document.getElementById('studio-expression')?.focus()}>
+        К параметрам <ArrowDown size={15} aria-hidden="true" />
+      </button>
+    </header>
+    <nav className="studio-methods" aria-label="Метод решения уравнения">
+      {modes.map(id => <NavLink key={id} to={{ pathname: '/' + id, search: view === '3D' ? '?view=3d' : '' }} state={{ draft: inputs, view, example }}
+        onClick={event => { if (id === mode) event.preventDefault(); }}>{shortTitle[id]}</NavLink>)}
+    </nav>
+    <div className="studio-workspace">
+      <section className="studio-board" aria-label="График и ход решения">
+        <div className="studio-board-head">
+          <div className="studio-plot-heading"><h2>{sceneName}</h2><p title={inputs.expression}>f(x) = {prettyExpression(inputs.expression) || '…'}</p></div>
+          <div className="studio-view-switch" role="group" aria-label="Вид графика">
+            {(['2D', '3D'] as const).map(item => { const Icon = item === '2D' ? ChartNoAxesCombined : Box;
+              return <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>
+                <Icon size={16} aria-hidden="true"/>{item}</button>; })}
           </div>
-          <div className="numerical-examples"><span>Примеры</span>{examples.map(example => <button key={example.expression} type="button"
-            onClick={() => update({ ...example, derivative: '' })}>{example.expression}</button>)}</div>
-          {newton ? <>
-            {field('x0', 'Начальное приближение x₀')}
-            <div className="numeric-field">
-              <label htmlFor="equation-derivative">Производная f′(x)</label>
-              <div className="input-wrap"><input id="equation-derivative" name="derivative" className="numerical-expression"
-                placeholder="Автоматически" aria-describedby="equation-derivative-hint" value={inputs.derivative}
-                onChange={e => update({ derivative: e.target.value })} spellCheck={false} autoComplete="off" maxLength={512} /></div>
-              <span className="field-hint" id="equation-derivative-hint">Оставьте поле пустым для численного вычисления производной.</span>
-            </div>
-          </> : <div className="fields-grid numerical-coordinates">
-            {field('a', 'Начало отрезка a')}{field('b', 'Конец отрезка b')}
-          </div>}
-          <div className="fields-grid numerical-coordinates">{field('epsilon', 'Точность ε')}{field('maxIterations', 'Предел итераций')}</div>
-          <button type="submit" className="button button-primary numerical-submit" disabled={pending}>
-            {pending ? 'Вычисление…' : 'Вычислить и сохранить'}<ArrowRight size={16} aria-hidden="true" />
-          </button>
         </div>
+        <div className="studio-viewport">{view === '2D' ? <EquationScene2D {...scene} /> :
+          <Suspense fallback={<p className="studio-loading" role="status">Загружаем 3D-график…</p>}><EquationScene3D {...scene} /></Suspense>}</div>
+        {count > 0 && <div className="studio-playback" role="group" aria-label="Воспроизведение итераций">
+          <button type="button" className="studio-play" disabled={count < 2}
+            aria-label={playing ? 'Пауза' : step === last ? 'Воспроизвести сначала' : 'Воспроизвести шаги'}
+            onClick={() => { if (!playing && step === last) setStepIndex(0); setPlaying(!playing); }}>
+            {playing ? <Pause size={17} /> : step === last ? <RotateCcw size={17} /> : <Play size={17} />}
+          </button>
+          <button className="studio-nudge" type="button" aria-label="Предыдущий шаг" disabled={!step} onClick={() => selectStep(step - 1)}><ChevronLeft size={17}/></button>
+          <label className="studio-step-label" htmlFor="studio-step">Шаг <b>{step + 1}</b> из {count}</label>
+          <input id="studio-step" type="range" min={1} max={count} value={step + 1} disabled={count < 2}
+            aria-valuetext={'Шаг ' + (step + 1) + ' из ' + count} onChange={e => selectStep(Number(e.target.value) - 1)} />
+          <button className="studio-nudge" type="button" aria-label="Следующий шаг" disabled={step === last} onClick={() => selectStep(step + 1)}><ChevronRight size={17}/></button>
+          <select aria-label="Скорость воспроизведения" value={delay} onChange={e => setDelay(Number(e.target.value))}>
+            <option value={2200}>0,5×</option><option value={1100}>1×</option><option value={550}>2×</option>
+          </select>
+        </div>}
+        <div className="studio-outcome">
+          <div className="studio-outcome-status">{entry ? <><Check size={15}/> Сохранено <Link to="/history">Открыть историю <ArrowRight size={13}/></Link></> :
+            result ? 'Результат учебного примера' : pending ? 'Идёт вычисление…' : 'Для решения задайте параметры и нажмите «Вычислить и сохранить».'}</div>
+          {result ? <dl>
+            <div><dt>Корень x</dt><dd className="equation-answer">≈ {displayNumber(result.root)}</dd></div>
+            <div><dt>Невязка |f(x)|</dt><dd title={displayNumber(result.residual)}>{compactMetric(result.residual)}</dd></div>
+            <div><dt>Итераций</dt><dd>{result.iterations}</dd></div>
+          </dl> : entry && <p>{entry.summary}</p>}
+        </div>
+      </section>
+      <form className="studio-form" onSubmit={submit}>
+        <h2><SlidersHorizontal size={19} aria-hidden="true" />Параметры</h2>
+        <div className="numeric-field"><label htmlFor="studio-example">Учебный пример</label>
+          <select id="studio-example" value={example ?? ''} onChange={e => { if (e.target.value !== '') {
+            const index = Number(e.target.value); update(exampleInputs(index), index); } }}>
+            <option value="" disabled>Своя функция</option>{examples.map((item, index) => <option key={item.expression} value={index}>{item.title}</option>)}
+          </select>
+        </div>
+        <div className="numeric-field"><label htmlFor="studio-expression">Функция f(x)</label>
+          <div className="input-wrap"><input id="studio-expression" className="numerical-expression" name="expression"
+            value={inputs.expression} onChange={e => update({ expression: e.target.value })} required spellCheck={false} autoComplete="off" maxLength={512} /></div>
+        </div>
+        {newton ? <>{field('x0', 'Начальная точка x₀')}
+          <div className="numeric-field"><label htmlFor="studio-derivative">Производная f′(x)</label>
+            <div className="input-wrap"><input id="studio-derivative" name="derivative" className="numerical-expression"
+              placeholder="Автоматически" value={inputs.derivative}
+              onChange={e => update({ derivative: e.target.value })} spellCheck={false} autoComplete="off" maxLength={512} /></div>
+          </div></> : <div className="fields-grid">{field('a', 'Отрезок от a')}{field('b', 'До b')}</div>}
+        <div className="fields-grid">{field('epsilon', 'Точность ε')}{field('maxIterations', 'Макс. итераций')}</div>
+        {error && <p className="inline-error" role="alert">{error}</p>}
+        <button type="submit" className="studio-submit" disabled={pending}>{pending ? 'Вычисление…' : 'Вычислить и сохранить'}<ArrowRight size={17}/></button>
         <BracketPicker inputs={inputs} showBounds={newton} onBounds={update} onChoose={(a, b) => update(
           newton ? { x0: String(a / 2 + b / 2), a: String(a), b: String(b) } : { a: String(a), b: String(b) }
         )} />
+        <details className="studio-notation"><summary>Как вводить формулы</summary><p>Пишите <code>x^2</code> для степени и <code>2*x</code> для умножения. Например, <code>sin(x) - x/2</code>. Углы задаются в радианах.</p></details>
       </form>
-      <section className="result-panel numerical-result" aria-live="polite">
-        <div className="result-heading"><h2>Результат</h2></div>
-        {error && <p className="inline-error" role="alert">{error}</p>}
-        {result ? <>
-          <p className="result-label">Приближённый корень</p><p className="numerical-answer equation-answer">x ≈ {displayNumber(result.root)}</p>
-          <div className="metrics-grid"><div className="metric"><p>Невязка |f(x)|</p><div>{displayNumber(result.residual)}</div></div>
-            <div className="metric"><p>Итераций</p><div>{result.iterations}</div></div></div>
-        </> : entry ? <><p className="numerical-answer">{entry.summary}</p><p className="result-expression">{entry.details.join(' · ')}</p></> :
-          <p className="numerical-empty">{pending ? 'Сервер вычисляет корень…' : 'После расчёта здесь появятся корень, невязка и число итераций.'}</p>}
-        <div className="formula-block">{method.formula}</div>
-        <p className="equation-method-hint">{method.hint}</p>
-        {entry && <p className="numerical-saved"><Check size={16} />Сохранено в истории <Link to="/history">Открыть историю</Link></p>}
-      </section>
     </div>
-    {result && <IterationReport key={entry?.id} mode={mode} inputs={inputs} result={result} />}
-  </>;
+    {result ? <IterationReport mode={mode} inputs={inputs} result={result} stepIndex={step} onStepChange={selectStep}/> :
+      <section className="studio-method-note"><h2>Формула метода</h2><p>{method.formula}</p></section>}
+  </div>;
 }

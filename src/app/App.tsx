@@ -37,14 +37,14 @@ function AppShell() {
     <a href="#main-content" className="skip-link" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>Перейти к содержимому</a>
     {mobileOpen && <button className="sidebar-backdrop" aria-label="Закрыть меню" onClick={() => setMobileOpen(false)} />}
     <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`} aria-label="Основное меню">
-      <div className="sidebar-brand"><Link to="/area" onClick={() => setMobileOpen(false)} aria-label="Мера — главная"><Logo /></Link><button className="mobile-close icon-button" onClick={() => setMobileOpen(false)} aria-label="Закрыть меню"><X size={21} /></button></div>
+      <div className="sidebar-brand"><Link to="/" onClick={() => setMobileOpen(false)} aria-label="Мера — главная"><Logo /></Link><button className="mobile-close icon-button" onClick={() => setMobileOpen(false)} aria-label="Закрыть меню"><X size={21} /></button></div>
       <nav className="sidebar-navigation" onClick={() => setMobileOpen(false)}>
-        <p className="nav-group-label">Калькуляторы</p>
+        <p className="nav-group-label">Решение уравнений</p>
+        {equationLinks.map(({ id, icon: Icon }) => <NavLink key={id} to={`/${id}`} className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{equationTitles[id]}</span></NavLink>)}
+        <p className="nav-group-label library-label">Калькуляторы</p>
         {calculators.map((calculator) => <NavLink key={calculator.id} to={`/${calculator.id}`} className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><calculator.icon size={18} strokeWidth={1.8} /><span>{calculator.shortTitle}</span></NavLink>)}
         <p className="nav-group-label library-label">Численные методы</p>
         {([{ id: 'derivative', icon: Spline }, { id: 'partial', icon: Axis3D }, { id: 'plot', icon: ChartNoAxesCombined }] as const).map(({ id, icon: Icon }) => <NavLink key={id} to={`/${id}`} className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{numericalTitles[id]}</span></NavLink>)}
-        <p className="nav-group-label library-label">Уравнения f(x) = 0</p>
-        {equationLinks.map(({ id, icon: Icon }) => <NavLink key={id} to={`/${id}`} className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{equationTitles[id]}</span></NavLink>)}
         <p className="nav-group-label library-label">Материалы</p>
         <NavLink to="/reference" className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><BookOpen size={18} strokeWidth={1.8} /><span>Справочник формул</span></NavLink>
         <NavLink to="/history" className={({ isActive }) => `nav-item ${isActive ? 'nav-active' : ''}`}><History size={18} strokeWidth={1.8} /><span>История расчётов</span>{history.entries.length > 0 && <span className="nav-count">{history.entries.length}{history.hasMore ? '+' : ''}</span>}</NavLink>
@@ -52,8 +52,8 @@ function AppShell() {
     </aside>
 
     <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="mobile-menu icon-button" aria-label="Открыть меню" onClick={() => setMobileOpen(true)}><Menu size={21} /></button><span className="breadcrumb-root">{isLibrary ? 'Материалы' : equation ? 'Уравнения' : isNumericalMode(currentId) ? 'Численные методы' : 'Калькуляторы'}</span><ChevronRight size={13} /><span>{title}</span></div><div className="topbar-right"><Link to="/reference" className="topbar-help"><BookOpen size={18} /><span>Справочник</span></Link></div></header>
-      <main id="main-content" className="main-content" tabIndex={-1}><Routes>
-        <Route path="/" element={<Navigate to="/area" replace />} />
+      <main id="main-content" className={equation ? "main-content main-content-studio" : "main-content"} tabIndex={-1}><Routes>
+        <Route path="/" element={<Navigate to="/bisection" replace />} />
         <Route path="/reference" element={<ReferencePage />} />
         <Route path="/history" element={<HistoryPage status={history.status} entries={history.entries} hasMore={history.hasMore} onLoadMore={history.loadMore} onRefresh={history.refresh} readError={history.readError} onRemove={history.remove} onClear={history.clear} onRestore={restore} error={history.error} />} />
         {(['derivative', 'partial', 'plot'] as const).map(mode => <Route key={mode} path={'/' + mode} element={<NumericalPage key={mode} mode={mode} />} />)}
