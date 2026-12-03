@@ -71,6 +71,7 @@ function NumericalWorkspace({ mode, restore }: { mode: NumericalMode; restore?: 
   const [display, setDisplay] = useState<Display>(() => preview(mode, inputs, restore ? 'restored' : 'example'));
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
+  const attempt = useRef<{ key: string; id: string } | null>(null);
   const expressionId = useId();
   const isPlot = mode === 'plot';
   const isPartial = mode === 'partial';
@@ -85,7 +86,11 @@ function NumericalWorkspace({ mode, restore }: { mode: NumericalMode; restore?: 
     submitting.current = true;
     setPending(true);
     try {
-      setDisplay({ kind: 'calculated', result: await runNumerical(mode, inputs) });
+      const key = JSON.stringify(inputs);
+      if (attempt.current?.key !== key) attempt.current = { key, id: crypto.randomUUID() };
+      const result = await runNumerical(mode, inputs, attempt.current.id);
+      setDisplay({ kind: 'calculated', result });
+      attempt.current = null;
     } catch (error) {
       setDisplay({ kind: 'draft', error: asMessage(error) });
     } finally {

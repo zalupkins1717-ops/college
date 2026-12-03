@@ -10,6 +10,7 @@ interface PlotProps {
   expression: string;
   min: number;
   max: number;
+  construction?: { line: Point[]; x: number; label: string };
 }
 
 // When the endpoints have opposite signs, their difference can overflow.
@@ -43,7 +44,7 @@ function ticks(low: number, high: number, intervals: number) {
   });
 }
 
-export default function FunctionPlot({ segments, expression, min, max }: PlotProps) {
+export default function FunctionPlot({ segments, expression, min, max, construction }: PlotProps) {
   const container = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(520);
   const [showFullRange, setShowFullRange] = useState(false);
@@ -84,6 +85,10 @@ export default function FunctionPlot({ segments, expression, min, max }: PlotPro
   const trimHigh = typical.length >= 12 && spread > 0 && high - upper > 8 * spread;
   if (!showFullRange && trimLow) low = lower - spread * .3;
   if (!showFullRange && trimHigh) high = upper + spread * .3;
+  if (construction) {
+    low = Math.min(0, low);
+    high = Math.max(0, high);
+  }
   const padding = high === low ? (Math.abs(high) * 0.1 || 1) : (high * 0.06 - low * 0.06);
   const yMin = Number.isFinite(low - padding) ? low - padding : low;
   const yMax = Number.isFinite(high + padding) ? high + padding : high;
@@ -120,6 +125,13 @@ export default function FunctionPlot({ segments, expression, min, max }: PlotPro
           <circle key={index} cx={px(points[0].x)} cy={py(points[0].y)} r={2.25} fill="var(--accent)" /> :
           <polyline key={index} points={points.map((point) => px(point.x).toFixed(2) + ',' + py(point.y).toFixed(2)).join(' ')}
             fill="none" stroke="var(--accent)" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />)}
+        {construction && <g>
+          <title>{construction.label}</title>
+          {construction.line.length > 1 && <polyline
+            points={construction.line.map(point => px(point.x) + ',' + py(point.y)).join(' ')}
+            fill="none" stroke="#ab4b13" strokeWidth="2" strokeDasharray="5 3" />}
+          <circle cx={px(construction.x)} cy={py(0)} r="4" fill="#ab4b13" stroke="white" strokeWidth="1.5" />
+        </g>}
       </g>
       <text x={right} y={bottom - 5} textAnchor="end" className="plot-axis-name">x</text>
       <text x={left} y={top - 6} className="plot-axis-name">y</text>
