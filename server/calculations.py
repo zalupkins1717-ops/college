@@ -212,7 +212,9 @@ class CalculationService:
         self.engine = engine
 
     @calculation("area", "errors", "rounding", "operations", "cancellation",
-                 "derivative", "partial", "plot", "bisection", "chord", "newton")
+                 "derivative", "partial", "plot", "bisection", "chord", "newton",
+                 "continuity", "gauss", "jacobi", "seidel", "compare", "lagrange",
+                 "newton-interpolation", "spline", "linear", "polynomial", "exponential")
     @save_calculation
     def calculate(self, method, inputs):
         return self.engine.run(method, inputs)

@@ -72,7 +72,7 @@ function GuideDetail({ id }: { id: ToolId }) {
       <h3>Условия применения</h3>
       <ul className="guide-limits">{guide.limits.map(item => <li key={item}>{item}</li>)}</ul>
       {guide.group === 'Решение уравнений' && <ConvergenceHelp mode={id} />}
-      {guide.group !== 'Измерения и погрешности' && <ExpressionHelp />}
+      {(guide.group === 'Функции и производные' || guide.group === 'Решение уравнений') && <ExpressionHelp />}
     </section>
   </article>;
 }

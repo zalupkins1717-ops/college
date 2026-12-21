@@ -37,7 +37,7 @@ function tokenize(raw: string): Token[] {
 }
 
 /** Parse only mathematical expressions. The result can be reused at every sample point. */
-export function compileExpression(raw: string, axes: readonly Axis[]): Expression {
+export function compileExpression(raw: string, axes: readonly Axis[], guards?: Expression[]): Expression {
   const tokens = tokenize(raw);
   let index = 0;
   const current = () => tokens[index];
@@ -73,6 +73,7 @@ export function compileExpression(raw: string, axes: readonly Axis[]): Expressio
     if (!fn) throw new Error(`Неизвестное имя «${name}» в формуле.`);
     if (!take('(')) throw new Error(`Аргумент ${name} нужно заключить в скобки.`);
     const argument = sum();
+    if (name === 'tan') guards?.push(point => Math.cos(argument(point)));
     if (!take(')')) throw new Error(`Закройте скобку функции ${name}.`);
     return point => {
       const value = argument(point);
@@ -84,6 +85,7 @@ export function compileExpression(raw: string, axes: readonly Axis[]): Expressio
     const base = primary();
     if (!take('^')) return base;
     const exponent = unary();
+    guards?.push(point => exponent(point) < 0 ? base(point) : 1);
     return point => {
       const a = base(point), b = exponent(point);
       return Number.isFinite(a) && Number.isFinite(b) ? finite(a ** b) : NaN;
@@ -104,6 +106,7 @@ export function compileExpression(raw: string, axes: readonly Axis[]): Expressio
       const divide = take('/');
       if (!divide && !take('*') && next.kind !== 'name' && next.value !== '(') return expression;
       const left = expression, right = unary();
+      if (divide) guards?.push(right);
       expression = divide
         ? point => finite(left(point) / right(point))
         : point => finite(left(point) * right(point));

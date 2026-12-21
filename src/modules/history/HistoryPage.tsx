@@ -19,6 +19,7 @@ interface HistoryPageProps {
 }
 
 const inputLabels: Record<string, string> = {
+  system: 'Система уравнений', points: 'Точки (x, y)', target: 'Искомый x*',
   derivative: 'Производная', x0: 'Начальное приближение', epsilon: 'Точность ε', maxIterations: 'Предел итераций',
   expression: 'Функция', axis: 'Переменная', h: 'Шаг', min: 'Начало интервала', max: 'Конец интервала',
   unit: 'Единица', tolerance: 'Допуск, %', ea: 'Погрешность a', eb: 'Погрешность b', exact: 'Точное значение',

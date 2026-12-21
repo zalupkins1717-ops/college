@@ -4,11 +4,20 @@ import { evaluate } from '../../modules/calculators/model/evaluate';
 import { isNumericalMode, numericalTitles, previewNumerical } from '../../modules/numerical/preview';
 import { equationTitles, isEquationMode, solveEquation } from '../../modules/equations/solve';
 
+import { isMethod, methods } from '../../modules/methods/catalog';
+import { runMethod } from '../../modules/methods/run';
+
 type Inputs = Record<string, string>;
 
 /** The server creates the displayed answer and the database record from the same calculation. */
 export function calculateForHistory(calculatorId: string, inputs: Inputs) {
   const base = { calculatorId, inputs, unit: '' };
+  if (isMethod(calculatorId)) {
+    const result = runMethod(calculatorId, inputs);
+    const entry: NewHistoryEntry = { ...base, title: methods[calculatorId], summary: result.summary, details: result.details };
+    if (result.kind === 'curve') entry.numericalResult = { value: result.value };
+    return { result, entry };
+  }
   if (isEquationMode(calculatorId)) {
     const result = solveEquation(calculatorId, inputs);
     const entry: NewHistoryEntry = { ...base, title: equationTitles[calculatorId], summary: result.summary,

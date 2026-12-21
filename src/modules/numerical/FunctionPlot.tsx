@@ -19,6 +19,10 @@ interface PlotProps {
   expression: string;
   min: number;
   max: number;
+  markers?: (Point & { target?: boolean })[];
+  gaps?: { a: number; b: number }[];
+  forecast?: [number, number];
+  model?: (x: number) => number;
   construction?: { line: Point[]; x: number; label: string };
 }
 
@@ -86,11 +90,12 @@ function verticalBounds(segments: Point[][], min: number, max: number, showFullR
   return { yMin, yMax, clipped: trimLow || trimHigh };
 }
 
-function Plot({segments,expression,min: originalMin,max: originalMax,construction}: PlotProps) {
+function Plot({segments,expression,min: originalMin,max: originalMax,construction,markers,gaps,forecast,model}: PlotProps) {
   const host = useRef<HTMLDivElement>(null);
   const [{width,height},setSize] = useState({width:520,height:280});
   const [manual,setManual] = useState<Viewport>();
   const [point,setPoint] = useState<number>();
+  const [picked,setPicked] = useState<Point>();
   const [showFullRange,setShowFullRange] = useState(false);
   const { expanded, toggle, panelRef } = useExpandedGraph();
   const id = useId();
@@ -105,28 +110,40 @@ function Plot({segments,expression,min: originalMin,max: originalMax,constructio
     const observer = new ResizeObserver(resize); observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const bounds = useMemo(() => verticalBounds(segments,originalMin,originalMax,showFullRange,!!construction),
-    [segments,originalMin,originalMax,showFullRange,construction]);
+  const bounds = useMemo(() => verticalBounds(markers?.length ? [...segments,markers] : segments,originalMin,originalMax,showFullRange || !!model,!!construction || !!gaps),
+    [segments,originalMin,originalMax,showFullRange,construction,markers,model,gaps]);
   const [min,max] = manual?.x ?? [originalMin,originalMax];
   const [yMin,yMax] = manual?.y ?? [bounds.yMin,bounds.yMax];
   const valid = useMemo(() => {
-    if (min === originalMin && max === originalMax) return segments.filter(segment => segment.length);
+    if (model) {
+      const start = Math.max(originalMin, min), end = Math.min(originalMax, max);
+      if (start >= end) return [];
+      if (start === originalMin && end === originalMax) return segments;
+      try {
+        const xs = new Set(Array.from({ length: 401 }, (_, i) => interpolate(start, end, i / 400)));
+        for (const p of markers ?? []) if (p.x > start && p.x < end) xs.add(p.x);
+        return [[...xs].sort((a, b) => a - b).map(x => ({ x, y: model(x) }))];
+      } catch { return segments; }
+    }
+    if (gaps || (min === originalMin && max === originalMax)) return segments.filter(segment => segment.length);
     try { return plotFunction(expression,min,max); } catch { return []; }
-  },[segments,expression,min,max,originalMin,originalMax]);
+  },[segments,expression,min,max,originalMin,originalMax,model,markers,gaps]);
   const evaluate = useMemo(() => { try {return compileExpression(expression,['x']);} catch {return undefined;} },[expression]);
   const yTicks = ticks(yMin,yMax,4), xTicks = ticks(min,max,width < 440 ? 3 : 4);
   const left = Math.min(width * .22,72), right = width-14, top = 48, bottom = height-29;
   const center = {x:(left+right)/2,y:(top+bottom)/2};
   function transform(scale: number, from: Position,to = from) {
     setManual(previous => transformPlot(previous ?? {x:[min,max],y:[yMin,yMax]}, {left,right,top,bottom}, scale, from,to));
-    setPoint(undefined);
+    setPoint(undefined); setPicked(undefined);
   }
   function probe(at: Position) {
     if (at.x < left || at.x > right || at.y < top || at.y > bottom) return;
-    setPoint(interpolate(min,max,(at.x-left)/(right-left)));
+    const marker = markers?.find(p => Math.hypot(px(p.x) - at.x, py(p.y) - at.y) < 10);
+    setPicked(marker);
+    setPoint(marker?.x ?? interpolate(min,max,(at.x-left)/(right-left)));
   }
   const gestures = usePlotGestures({transform,tap:probe});
-  const reset = () => { setManual(undefined); setPoint(undefined); };
+  const reset = () => { setManual(undefined); setPoint(undefined); setPicked(undefined); };
   function keyboard(e: React.KeyboardEvent<SVGSVGElement>) {
     const shift = (high: number) => high * .12;
     switch (e.key) {
@@ -142,7 +159,11 @@ function Plot({segments,expression,min: originalMin,max: originalMax,constructio
     }
     e.preventDefault();
   }
-  const selectedY = point === undefined ? undefined : evaluate?.({x:point,y:0,z:0});
+  let selectedY: number | undefined;
+  if (point !== undefined && (!(model || gaps) || (point >= originalMin && point <= originalMax))) {
+    try { selectedY = model ? model(point) : evaluate?.({ x: point, y: 0, z: 0 }); } catch { selectedY = undefined; }
+  }
+  if (picked) selectedY = picked.y;
   const number = (v: number) => v.toLocaleString('ru-RU',{maximumSignificantDigits:9,useGrouping:false});
   const px = (x: number) => left + fraction(x, min, max) * (right - left);
   const py = (y: number) => bottom - Math.max(-10, Math.min(11, fraction(y, yMin, yMax))) * (bottom - top);
@@ -154,8 +175,12 @@ function Plot({segments,expression,min: originalMin,max: originalMax,constructio
       <desc id={id + '-desc'}>По горизонтали x от {min} до {max}.
         {' '}По вертикали y от {yTicks[0].label} до {yTicks[yTicks.length - 1].label}.
         {' '}Отдельных линий на графике — {valid.filter((points) => points.length > 1).length}.</desc>
-      <defs><clipPath id={id + '-clip'}><rect x={left} y={top} width={right - left} height={bottom - top} /></clipPath></defs>
+      <defs><clipPath id={id + '-clip'}><rect x={left-(markers ? 7 : 0)} y={top} width={right-left+(markers ? 14 : 0)} height={bottom-top}/></clipPath></defs>
       <rect x={left} y={top} width={right - left} height={bottom - top} fill="#fafafa" />
+      <g clipPath={'url(#' + id + '-clip)'}>
+        {forecast && <rect x={px(forecast[0])} width={px(forecast[1])-px(forecast[0])} y={top} height={bottom-top} fill="#fff3e8"/>}
+        {gaps?.map(({ a, b }, i) => <rect key={i} x={px(a) - 1} width={Math.max(3, px(b)-px(a)+2)} y={top} height={bottom-top} fill="#fed7aa" opacity=".65"/>)}
+      </g>
       {xTicks.map(({ value, label }, index) => <g key={value}>
         <line x1={px(value)} x2={px(value)} y1={top} y2={bottom} className="plot-grid-line" />
         <text x={px(value)} y={bottom + 18}
@@ -172,6 +197,12 @@ function Plot({segments,expression,min: originalMin,max: originalMax,constructio
           <circle key={index} cx={px(points[0].x)} cy={py(points[0].y)} r={2.25} fill="#1d4ed8" /> :
           <polyline key={index} points={points.map((point) => px(point.x).toFixed(2) + ',' + py(point.y).toFixed(2)).join(' ')}
             fill="none" stroke="#1d4ed8" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />)}
+        {markers?.map((p, i) => <g key={i}>
+          {p.target && <line x1={px(p.x)} x2={px(p.x)} y1={top} y2={bottom} stroke="#b45309" strokeDasharray="4 4"/>}
+          <circle cx={px(p.x)} cy={py(p.y)} r={p.target ? 5.5 : 4.5} fill={p.target ? '#b45309' : '#fff'} stroke={p.target ? '#fff' : '#1d4ed8'} strokeWidth={2}>
+            <title>{'(' + number(p.x) + '; ' + number(p.y) + ')'}</title>
+          </circle>
+        </g>)}
         {point !== undefined && selectedY !== undefined && Number.isFinite(selectedY) && <g>
           <line x1={px(point)} x2={px(point)} y1={top} y2={bottom} stroke="#747b86" strokeDasharray="3 4"/>
           <circle cx={px(point)} cy={py(selectedY)} r="5" fill="#19253c" stroke="white" strokeWidth="2"/>
@@ -195,8 +226,8 @@ function Plot({segments,expression,min: originalMin,max: originalMax,constructio
     </div>
     <div className="function-plot-footer">
       <p>{point === undefined ? 'Щипок или колесо — масштаб. Перетащите для сдвига, нажмите точку для координат.' :
-        'x = ' + number(point) + ' · f(x) = ' + (selectedY !== undefined && Number.isFinite(selectedY) ? number(selectedY) : 'не определена')}</p>
-      {bounds.clipped && <button type="button" className="plot-range-button" aria-pressed={showFullRange}
+        'x = ' + number(point) + (picked ? ' · y = ' : ' · f(x) = ') + (selectedY !== undefined && Number.isFinite(selectedY) ? number(selectedY) : 'не определена')}</p>
+      {!model && bounds.clipped && <button type="button" className="plot-range-button" aria-pressed={showFullRange}
         onClick={() => {reset(); setShowFullRange(!showFullRange);}}>
         {showFullRange ? 'Увеличить основную часть графика' : 'Показать весь диапазон y'}
       </button>}

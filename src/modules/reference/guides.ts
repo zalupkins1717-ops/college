@@ -2,13 +2,16 @@ import type { CalculatorId } from '../calculators/model/definitions';
 import type { NumericalMode } from '../numerical/preview';
 import type { EquationMode } from '../equations/solve';
 
-export type ToolId = CalculatorId | NumericalMode | EquationMode;
-export type Group = 'Измерения и погрешности' | 'Функции и производные' | 'Решение уравнений';
+import { methodGuides } from '../methods/guides';
+import type { Method } from '../methods/catalog';
+
+export type ToolId = CalculatorId | NumericalMode | EquationMode | Method;
+export type Group = 'Измерения и погрешности' | 'Функции и производные' | 'Решение уравнений' | 'Системы уравнений' | 'Интерполяция' | 'Экстраполяция';
 type Definition = readonly [symbol: string, explanation: string];
 type Formula = readonly [title: string, expression: string, meaning: string];
 type ExampleStep = readonly [instruction: string, calculation: string];
 
-interface Guide {
+export interface Guide {
   title: string;
   group: Group;
   summary: string;
@@ -26,7 +29,7 @@ interface Guide {
 const measurements = 'Измерения и погрешности';
 const functions = 'Функции и производные';
 const equations = 'Решение уравнений';
-export const guideGroups: Group[] = [measurements, functions, equations];
+export const guideGroups: Group[] = [measurements, functions, equations, 'Системы уравнений', 'Интерполяция', 'Экстраполяция'];
 
 export const guides: Record<ToolId, Guide> = {
   area: {
@@ -222,6 +225,7 @@ export const guides: Record<ToolId, Guide> = {
     interpretation: 'В 2D найдите точку касания и пересечение касательной с осью. В 3D соседние уровни показывают переход от одного приближения к следующему. Для другого x₀ последовательность, а иногда и корень, может измениться.',
     limits: ['Нужна конечная ненулевая производная в каждом приближении до достижения корня. Например, для x² − 2 при старте x₀ = 0 первый шаг невозможен.', 'Касательная может увести далеко от корня или за пределы области определения. При неверной введённой производной построение перестаёт соответствовать касательной функции.', 'Если начальная точка уже является корнем, ответ возвращается до вычисления наклона.'],
   },
+  ...methodGuides,
 };
 
 export const toolIds = Object.keys(guides) as ToolId[];
