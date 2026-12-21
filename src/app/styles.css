@@ -34,20 +34,21 @@ svg { flex-shrink: 0; }
 .skip-link:focus { top: 12px; }
 .app-shell { min-height: 100vh; }
 .sidebar { position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); background: #f7f8fa; border-right: 1px solid var(--line); padding: 30px 16px 24px; display: flex; flex-direction: column; z-index: 30; }
-.sidebar-brand { padding: 0 12px 38px; }
+.sidebar-brand { padding: 0 12px 22px; }
 .brand { display: inline-flex; align-items: center; gap: 11px; }
 .brand-mark { display: grid; place-items: center; width: 35px; height: 35px; background: #1d4ed8; border-radius: 4px; color: #fff; }
 .brand-mark svg { width: 27px; height: 27px; }
 .brand-name { font-family: 'Inter Variable', sans-serif; font-size: 30px; font-weight: 650; line-height: 1; letter-spacing: -1.3px; }
 .brand-period { display: none; }
 .nav-group-label { font-size: 13px; font-weight: 500; color: #475569; padding: 0 12px; margin-bottom: 10px; }
-.nav-item { display: flex; align-items: center; gap: 11px; padding: 12px; margin: 3px 0; border-radius: 4px; font-size: 14px; color: #334155; min-height: 44px; transition: background-color 120ms; }
+.nav-item { display: flex; align-items: center; gap: 11px; padding: 8px 12px; margin: 1px 0; border-radius: 4px; font-size: 14px; color: #334155; min-height: 38px; transition: background-color 120ms; }
 .nav-item > svg { color: #475569; }
 .nav-item:hover { background: #f0f2f5; color: #0f172a; }
 .nav-item.nav-active { color: #1e40af; background: #e7efff; font-weight: 600; }
 .nav-active > svg { color: #1d4ed8; }
-.library-label { margin-top: 32px; }
+.library-label { margin-top: 20px; }
 .nav-count { font-size: 11px; background: #d8dee8; color: #475569; min-width: 21px; padding: 1px 5px; border-radius: 4px; margin-left: auto; text-align: center; }
+.history-inputs dd { white-space: pre-line; }
 .sidebar-navigation { overflow-y: auto; min-height: 0; }
 .live-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #475569; flex-shrink: 0; }
 .main-shell { margin-left: var(--sidebar-width); }

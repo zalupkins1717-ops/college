@@ -90,7 +90,7 @@ class HistoryAPI(unittest.TestCase):
         status, body, _ = self.call("POST", "/api/calculate", cookie, data)
         return status, json.loads(body)
 
-    def test_calculates_and_stores_all_eleven_methods(self):
+    def test_calculates_and_stores_every_method(self):
         cookie = self.session()
         root_inputs = {"expression": "x^2-2", "a": "1", "b": "2", "x0": "1.5",
                        "epsilon": "1e-8", "maxIterations": "80"}
@@ -103,6 +103,13 @@ class HistoryAPI(unittest.TestCase):
             "derivative": {"expression": "x^2", "x": "3"},
             "partial": {"expression": "x*y", "axis": "x", "x": "1", "y": "2", "z": "0"},
             "plot": {"expression": "x^2", "min": "-2", "max": "2"},
+            "continuity": {"expression": "1/x", "a": "-2", "b": "2", "h": "0.3", "epsilon": "1e-5"},
+            **{name: {"system": "4x+y+z=6\nx+5y+z=7\nx+y+6z=8", "epsilon": "1e-4", "maxIterations": "1000"}
+               for name in ("gauss", "jacobi", "seidel", "compare")},
+            **{name: {"points": "0 1\n1 2\n2 4", "target": "1.5"}
+               for name in ("lagrange", "newton-interpolation", "spline")},
+            **{name: {"points": "0 1\n1 2\n2 4", "target": "3"}
+               for name in ("linear", "polynomial", "exponential")},
             **{name: root_inputs for name in ("bisection", "chord", "newton")},
         }
         for method, fields in inputs.items():
@@ -123,7 +130,8 @@ class HistoryAPI(unittest.TestCase):
         status, compact, _ = self.call("GET", "/api/history?view=summary", cookie)
         self.assertEqual(status, 200)
         summaries = json.loads(compact)
-        self.assertEqual(len(summaries), 11)
+        self.assertEqual(len(summaries), len(inputs))
+        self.assertNotIn(b'"solutions"', compact)
         self.assertNotIn(b'"segments"', compact)
         self.assertNotIn(b'"savedResult"', compact)
         self.assertAlmostEqual(next(e for e in summaries if e["calculatorId"] == "derivative")["numericalResult"]["value"], 6)

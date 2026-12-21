@@ -87,7 +87,7 @@ function exhausted(): never {
   throw new Error('За заданное число итераций точность не достигнута. Измените начальные данные или увеличьте лимит.');
 }
 
-function solveBracket(
+export function solveBracket(
   mode: 'bisection' | 'chord', f: ScalarFunction, a: number, b: number, epsilon: number, maxIterations: number,
 ): EquationResult {
   let fa = checked(f, a);
