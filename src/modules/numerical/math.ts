@@ -129,3 +129,15 @@ export function plotFunction(expression: string, min: number, max: number): Plot
   if (!segments.length) throw new Error('На этом интервале не найдено действительных значений функции.');
   return segments;
 }
+
+export interface FunctionPlotData {
+  segments: PlotPoint[][];
+  expression: string;
+  min: number;
+  max: number;
+}
+
+export function plotFunctionExpression(expression: string, min: number, max: number): FunctionPlotData {
+  const segments = plotFunction(expression, min, max);
+  return { segments, expression, min, max };
+}
