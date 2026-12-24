@@ -11,11 +11,14 @@ interface Props {
   max: string;
   onMinChange: (value: string) => void;
   onMaxChange: (value: string) => void;
+  points: string;
+  onPointsChange: (value: string) => void;
 }
 
 export function FunctionInput({
   mode, onModeChange, expression, onExpressionChange,
   min, max, onMinChange, onMaxChange,
+  points, onPointsChange,
 }: Props) {
   return (
     <div className="extrapolation-input">
@@ -38,7 +41,18 @@ export function FunctionInput({
         </button>
       </div>
 
-      {mode === 'function' && (
+      {mode === 'points' ? (
+        <label className="nm-input">Точки (x, y)
+          <textarea
+            name="points"
+            rows={5}
+            spellCheck={false}
+            value={points}
+            onChange={(e) => onPointsChange(e.target.value)}
+          />
+          <small>От 2 до 30 строк. Разделите координаты пробелом или точкой с запятой.</small>
+        </label>
+      ) : (
         <div className="extrapolation-function-fields">
           <div className="numeric-field">
             <label htmlFor="extrapolation-expression">Функция f(x)</label>
