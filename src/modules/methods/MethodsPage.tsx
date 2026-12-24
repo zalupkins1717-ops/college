@@ -171,7 +171,7 @@ function Workspace({ id, restore, draft }: { id: Method; restore?: HistoryEntry;
               points={data.points}
               onPointsChange={v => update({ points: v })}
             />
-            {inputMode === 'points' && field('target', section === 'interpolation' ? 'x* внутри отрезка' : 'x* за пределами отрезка')}
+        {inputMode === 'points' && field('target', 'x* за пределами отрезка')}
           </> : <>
             <label className="nm-input">Точки (x, y)
               <textarea name="points" rows={5} spellCheck={false} value={data.points} onChange={e => update({ points: e.target.value })}/>
