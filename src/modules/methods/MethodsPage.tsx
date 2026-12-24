@@ -9,6 +9,9 @@ import { presets } from './presets';
 import { runMethod, type Result } from './run';
 import { CurveDetails, CurvePlot, IntervalDetails, IntervalPlot } from './Graphs';
 import { SystemOverview, SystemDetails } from './SystemsView';
+import { FunctionInput, type ExtrapolationInputMode } from './FunctionInput';
+import FunctionPlot from '../numerical/FunctionPlot';
+import { plotFunctionExpression, type FunctionPlotData } from '../numerical/math';
 import '../numerical/numerical.css';
 import './methods.css';
 
@@ -47,6 +50,7 @@ export default function MethodsPage({ id }: { id: Method }) {
 function Workspace({ id, restore, draft }: { id: Method; restore?: HistoryEntry; draft?: Fields }) {
   const section = family(id);
   const isSystem = section === 'systems', isScan = id === 'continuity';
+  const isExtrapolation = section === 'extrapolation';
   const options = presets[section];
   const [data, setData] = useState<Fields>(() => ({ ...options[0].fields, ...draft, ...restore?.inputs }));
   const [result, setResult] = useState<Result>();
@@ -57,6 +61,15 @@ function Workspace({ id, restore, draft }: { id: Method; restore?: HistoryEntry;
   const preset = options.findIndex(item => Object.keys(item.fields).every(k => data[k] === item.fields[k]));
   const demo = useMemo(() => !restore && preset >= 0 ? runMethod(id, options[preset].fields) : undefined, [id, preset, options, restore]);
   const shown = result ?? demo;
+
+  // --- Режим «Функция» для экстраполяции ---
+  const [inputMode, setInputMode] = useState<ExtrapolationInputMode>('points');
+  const [expression, setExpression] = useState('x^2');
+  const [funcMin, setFuncMin] = useState('-5');
+  const [funcMax, setFuncMax] = useState('5');
+  const [plotData, setPlotData] = useState<FunctionPlotData | null>(null);
+  const [plotError, setPlotError] = useState('');
+
   useEffect(() => {
     let active = true;
     if (restore) historyRepository.get(restore.id).then(record => {
@@ -74,6 +87,27 @@ function Workspace({ id, restore, draft }: { id: Method; restore?: HistoryEntry;
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (pending.current || busy) return;
+
+    // Ветка для режима «Функция» в экстраполяции
+    if (isExtrapolation && inputMode === 'function') {
+      setPlotError('');
+      try {
+        const min = Number(funcMin.trim().replace(',', '.'));
+        const max = Number(funcMax.trim().replace(',', '.'));
+        if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) {
+          throw new Error('Задайте корректный интервал: начало меньше конца.');
+        }
+        const expr = expression.trim();
+        if (!expr) throw new Error('Введите формулу функции.');
+        setPlotData(plotFunctionExpression(expr, min, max));
+        setResult(undefined);
+      } catch (reason) {
+        setPlotError(reason instanceof Error ? reason.message : 'Не удалось построить график.');
+        setPlotData(null);
+      }
+      return;
+    }
+
     pending.current = true;
     setError(''); setBusy(true);
     try {
@@ -90,7 +124,9 @@ function Workspace({ id, restore, draft }: { id: Method; restore?: HistoryEntry;
   const field = (name: string, label: string) => <NumericField name={name} value={data[name]} label={label} onChange={v => update({ [name]: v })}/>;
   const status = busy ? restore && !result ? 'Загрузка решения…' : 'Вычисление…' : error ? 'Ошибка расчёта' :
     result ? 'В истории' : demo ? 'Учебный пример' : 'Новые данные';
-  const submitLabel = id === 'compare' ? 'Сравнить методы' : isScan ? 'Проверить отрезок' : 'Вычислить';
+  const submitLabel = id === 'compare' ? 'Сравнить методы' : isScan ? 'Проверить отрезок' :
+    isExtrapolation && inputMode === 'function' ? 'Построить график' : 'Вычислить';
+
   return <div className="nm">
     <header className="page-heading"><div>
       <h1>{isSystem ? 'Системы линейных уравнений' : familyTitles[section]}</h1>
@@ -122,6 +158,20 @@ function Workspace({ id, restore, draft }: { id: Method; restore?: HistoryEntry;
               <small>Одно уравнение в строке. Можно вводить дроби, например 1/2x и 0,5y.</small>
             </label>
             {id !== 'gauss' && <div className="fields-grid">{field('epsilon', 'Точность ε')}{field('maxIterations', 'Лимит шагов')}</div>}
+          </> : isExtrapolation ? <>
+            <FunctionInput
+              mode={inputMode}
+              onModeChange={setInputMode}
+              expression={expression}
+              onExpressionChange={setExpression}
+              min={funcMin}
+              max={funcMax}
+              onMinChange={setFuncMin}
+              onMaxChange={setFuncMax}
+              points={data.points}
+              onPointsChange={v => update({ points: v })}
+            />
+            {inputMode === 'points' && field('target', section === 'interpolation' ? 'x* внутри отрезка' : 'x* за пределами отрезка')}
           </> : <>
             <label className="nm-input">Точки (x, y)
               <textarea name="points" rows={5} spellCheck={false} value={data.points} onChange={e => update({ points: e.target.value })}/>
@@ -132,6 +182,7 @@ function Workspace({ id, restore, draft }: { id: Method; restore?: HistoryEntry;
           <button type="submit" className="button button-primary">{busy ? 'Загрузка…' : submitLabel}<ArrowRight size={17}/></button>
         </fieldset>
         {error && <p className="inline-error" role="alert">{error}</p>}
+        {plotError && <p className="inline-error" role="alert">{plotError}</p>}
         <div className="nm-tip"><p>{tips[id]}</p><Link to={'/reference?tool=' + id}><BookOpen size={15}/> Формулы и пример</Link></div>
       </form>
       <section className="panel nm-output" aria-busy={busy} aria-label="Результат">
@@ -139,16 +190,33 @@ function Workspace({ id, restore, draft }: { id: Method; restore?: HistoryEntry;
         <header><h2>{id === 'compare' ? 'Решение по Гауссу' : isScan ? 'График функции' : methods[id]}</h2>
           <span role="status">{!!result && !busy && !error ? <Link className="nm-history" to="/history"><Check size={15}/>{status}</Link> : status}</span>
         </header>
-        {busy && !shown ? <div className="nm-wait"><i className="skeleton-line"/><i className="skeleton-block"/><i className="skeleton-line"/></div> :
+        {isExtrapolation && inputMode === 'function' ? (
+          plotData ? (
+            <>
+              <div className="nm-answer">f(x) = {plotData.expression}</div>
+              <FunctionPlot
+                segments={plotData.segments}
+                expression={plotData.expression}
+                min={plotData.min}
+                max={plotData.max}
+              />
+            </>
+          ) : <div className="nm-placeholder">Введите функцию и интервал, затем нажмите «Построить график».</div>
+        ) : (
+          busy && !shown ? <div className="nm-wait"><i className="skeleton-line"/><i className="skeleton-block"/><i className="skeleton-line"/></div> :
           !shown ? <div className="nm-placeholder">{error ? 'Исправьте данные в форме и повторите расчёт.' : 'Нажмите «' + submitLabel + '», чтобы получить результат и сохранить его в истории.'}</div> :
           shown.kind === 'system' ? <SystemOverview r={shown}/> : <>
             <div className="nm-answer">{shown.summary}</div>
             {shown.kind === 'curve' ? <CurvePlot result={shown}/> : <IntervalPlot r={shown} expression={data.expression}/>}
-          </>}
+          </>)}
       </section>
     </div>
-    {shown?.kind === 'system' && <SystemDetails r={shown} fields={data}/>}
-    {shown?.kind === 'curve' && <CurveDetails result={shown}/>}
-    {shown?.kind === 'scan' && <IntervalDetails r={shown} fields={data}/>}
+    {!isExtrapolation || inputMode === 'points' ? (
+      <>
+        {shown?.kind === 'system' && <SystemDetails r={shown} fields={data}/>}
+        {shown?.kind === 'curve' && <CurveDetails result={shown}/>}
+        {shown?.kind === 'scan' && <IntervalDetails r={shown} fields={data}/>}
+      </>
+    ) : null}
   </div>;
 }
